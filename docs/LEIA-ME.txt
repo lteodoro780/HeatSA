@@ -1,10 +1,21 @@
-﻿HeatSA v1.0
+﻿HeatSA v1.1
 Mod para GTA San Andreas (PC, versão 1.0 US)
 Autor: theosx
 
 A polícia passa a lembrar de você: da sua roupa, do seu rosto, da sua arma,
 do seu carro e do lugar do crime. E as seis namoradas do CJ podem ser
-chamadas, controladas e levadas para a fuga.
+chamadas, controladas e levadas para a fuga. Na v1.1, elas também beijam,
+andam de mãos dadas, dançam, conversam, recebem flores e jantam com o CJ.
+
+
+NOVIDADES DA v1.1
+- Mãos dadas, beijo, flores, dança, conversa e jantar em restaurantes.
+- Câmera nova na troca de personagem: passa de um para o outro sem corte.
+- Comandos reunidos no R3. Os botões mudaram, veja COMANDOS.
+- A namorada pode esperar onde você mandar e voltar quando você chamar.
+- Jogando com ela, dá para entrar como passageira no carro do CJ.
+- Quem estava no mesmo carro desce junto.
+- Aviso quando você pinta o carro e a polícia ainda lembra de você.
 
 
 O QUE VOCÊ PRECISA
@@ -24,6 +35,14 @@ COMO INSTALAR
        GTA San Andreas\modloader\HeatSA\HeatSA.ini
 3. Abra o jogo. O mod cria o arquivo HeatSA.log na mesma pasta.
 
+COMO ATUALIZAR DA v1.0
+1. Feche o jogo.
+2. Copie a pasta "HeatSA" por cima da antiga e aceite substituir os dois
+   arquivos. Não apague a pasta antiga: o Heat e o vínculo ficam na subpasta
+   "saves" e continuam valendo.
+3. Se você tinha mudado o HeatSA.ini, refaça as mudanças no arquivo novo, que
+   tem opções a mais.
+
 COMO DESINSTALAR
 Feche o jogo e apague a pasta modloader\HeatSA. O Heat e o vínculo ficam em
 arquivos .heat separados, dentro dessa pasta. Para guardar esse progresso,
@@ -31,19 +50,36 @@ copie a subpasta "saves" antes de apagar.
 
 
 COMANDOS
-                              Teclado      Controle
-Chamar ou dispensar           J            R3 + seta esquerda
-                                           ou Back/Share + seta esquerda
-Trocar entre CJ e namorada    K            R3 + seta direita
-                                           ou Back/Share + seta direita
+Segure R3 e aperte uma direção. No teclado, é uma tecla para cada.
 
-Com R3 apertado, o analógico direito para o lado vale como a seta.
+R3 + baixo     (O)   Perto dela: mãos dadas. De novo: solta.
+                     Longe: ela vem até você. Se ficar presa no caminho,
+                     aparece por perto.
+                     Sem ninguém: liga para ela, ou abre a lista.
+R3 + cima      (L)   Beijo, ou jantar se estiver na porta de um restaurante.
+                     Dois toques rápidos: flores, dança ou conversa, sorteado.
+R3 + esquerda  (J)   Ela se afasta e espera. De novo: volta a seguir você.
+                     Segurando 3 segundos: vai embora.
+R3 + direita   (K)   Trocar entre o CJ e a namorada.
+
+Para os lados, o analógico direito vale como a seta. A pé, o R3 sozinho
+continua com a função normal do jogo.
+
+Bicos em táxi, viatura, ambulância e outros veículos, no controle:
+- Sozinho no carro: toque curto no R3.
+- Com a namorada junto: segure o R3 por 1,5 segundo.
+- Jogando com a namorada: o R3 não começa bicos.
+
+Jogando com a namorada e com o CJ ao volante, segure o botão de entrar no
+veículo (triângulo) perto do carro para ela sentar no banco do passageiro. Lá,
+o botão de tiro atira da janela.
 
 Lista de quem chamar (abre se mais de uma puder vir):
 - Teclado: número da namorada. J fecha.
 - Controle: cima e baixo escolhem, direita ou A chama, esquerda fecha.
 
-Ao controlar a namorada no banco do carona, o botão de tiro atira da janela.
+Os atalhos da v1.0 com Back/Share vêm desligados. Para usar, preencha
+BotaoChamar2 e BotaoTrocar2 no HeatSA.ini.
 
 
 COMO FUNCIONA O HEAT
@@ -55,6 +91,8 @@ COMO FUNCIONA O HEAT
   carro, arma e cúmplice.
 - A polícia só reconhece você se ainda houver alguma pista. Troque de roupa,
   pinte ou troque de carro e guarde a arma.
+- Pintar limpa só o carro. O Pay 'n' Spray do jogo tira as estrelas, mas a
+  zona e as outras pistas continuam. Os ícones só aparecem dentro da zona.
 - Fora da zona, depende da fuga: com 1 ou 2 estrelas ninguém reconhece; com 3
   ou 4, só de perto e mais devagar; com 5 ou 6, como dentro da zona.
 - Ser preso ou morrer apaga as pistas.
@@ -68,9 +106,15 @@ AS NAMORADAS
   que o mod não altera. O vínculo sobe quando vocês passam tempo juntos e
   depois de encontros bons. Cai se você sumir por mais de 3 dias do jogo.
 - Chamar pede vínculo 25. Controlar pede 50.
+- Mãos dadas, flores, dança e conversa pedem 35. Beijo pede 50.
+- Jantar pede 25 e custa $60. Vale na porta dos restaurantes e lanchonetes do
+  jogo, só com o CJ, e usa as cenas de encontro do próprio jogo.
+- Esses momentos aumentam o vínculo. As mãos soltam se você correr, sacar uma
+  arma, entrar em um veículo ou a polícia aparecer.
 - Quando você controla a namorada no carro, o CJ dirige: foge se houver
   estrelas, vai ao ponto marcado no mapa ou passeia.
-- A troca funciona a até 150 metros.
+- A troca funciona a até 150 metros, e cada um fica no seu lugar.
+- Quando um sai do carro, o outro desce também.
 - Não dá para salvar enquanto você controla a namorada. Missões e encontros
   devolvem o controle ao CJ.
 - Se ela for derrubada, fica 24 horas do jogo sem atender.
@@ -91,22 +135,30 @@ depois de mudar. A seção [Denise] vale para as seis namoradas.
 
 
 O QUE JÁ FOI TESTADO
-O mod foi testado em um só computador, em duas cópias do jogo: uma com o
-Essentials Pack da MixMods e outros mods, e outra só com o ASI Loader e o Mod
-Loader. Na segunda, foram testados a fuga, a zona, a chamada, a troca de
-personagem e o Heat guardado e carregado com o save, sem erros no registro.
+O mod foi testado em um só computador. A v1.0 rodou em duas cópias do jogo: uma
+com o Essentials Pack da MixMods e outros mods, e outra só com o ASI Loader e o
+Mod Loader. As novidades da v1.1 só rodaram na primeira.
 
-Visto funcionando no jogo: zonas, ícones, Heat guardado e carregado com o
-save, chamada das namoradas, troca a pé, no carro e na moto, CJ dirigindo
-na fuga, saída do carro em chamas e as ajudas da Helena e da Millie.
+Visto funcionando no jogo: zonas, ícones, Heat guardado e carregado com o save,
+chamada das namoradas, troca a pé, no carro e na moto, CJ dirigindo na fuga,
+saída do carro em chamas, as ajudas da Helena e da Millie, mãos dadas, beijo,
+flores, dança, conversa, jantar, a câmera nova da troca, os dois descendo
+juntos do carro e a entrada no banco do passageiro.
 
-Só testado em simulação: as ajudas da Denise, da Michelle, da Barbara e da
-Katie, e a volta automática para o CJ em missões e ao salvar.
+Só testado em simulação: o aviso da pintura nova, ela aparecer perto de você
+quando fica presa no caminho, mandar a namorada embora segurando o botão, mãos
+dadas e beijo jogando com ela, as ajudas da Denise, da Michelle, da Barbara e
+da Katie, e a volta automática para o CJ em missões e ao salvar.
 
 
 LIMITES CONHECIDOS
 - Os textos do mod no jogo estão só em português, sem acentos.
 - Save feito antes de instalar o mod carrega sem Heat.
+- De mãos dadas, os braços podem se soltar por um instante em curva fechada ou
+  quando alguém passa no meio.
+- Na fuga, o CJ ao volante às vezes bate e pode ficar preso em um muro.
+- À noite, o clarão da troca pode ficar forte. Diminua ClaraoDaTroca no
+  HeatSA.ini (0 = sem clarão).
 - Outro mod que altere as mesmas funções do jogo pode desligar o HeatSA
   inteiro ou só uma parte. O motivo aparece no HeatSA.log.
 
@@ -116,6 +168,9 @@ seus mods e o que você estava fazendo.
 
 
 CRÉDITOS E AVISOS
+As novidades românticas e a câmera da troca partiram de sugestões de Junnin
+Fixed, nos comentários do LibertyCity. Lupi113 relatou a dúvida sobre a
+pintura do carro.
 O código, os ícones e os textos deste mod foram feitos com inteligência
 artificial (Claude, da Anthropic). As ideias, as decisões e os testes no jogo
 são de theosx, autor do mod.

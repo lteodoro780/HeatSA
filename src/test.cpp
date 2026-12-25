@@ -209,8 +209,39 @@ int main(){
  // hospital separado para cada uma
  { Call c; c.Reset(); c.hurt[2]=600; CallInput q={}; q.ms=9000; q.playing=q.outside=q.girlfriend=q.key=true; q.bond=60; c.who=2; OK(c.Step(q).msg==MSG_RESTING); c.who=3; OK(c.Step(q).act==ACT_PHONE); }
  // camera da troca
- { GlideConfig c; float a[3]={0,0,10},b1[3]={30,0,10},f[3]={0,1,0},v[3]={0,0,0}; GlidePlan p=PlanGlide(c,a,b1,f,v,false); OK(p.pos[0]==30&&p.pos[1]<-3&&p.pos[2]>11&&p.look[2]>10.5f&&p.ms>250&&p.ms<400);
-   b1[0]=500; OK(PlanGlide(c,a,b1,f,v,false).ms<=540); c.slow=1; b1[0]=0; v[1]=20; p=PlanGlide(c,a,b1,f,v,true); OK(p.ms==450&&p.look[1]>8.9f&&p.look[1]<9.1f&&p.pos[1]<2.1f); }
+ // a passagem comeca onde a camera estava, termina exatamente na camera do jogo, mesmo com ela andando, e nunca da um salto
+ for(float d:{1.5f,30.f,149.f}) for(float turn:{0.f,3.1f,-2.8f}){ Glide g; g.Reset(); Pose a={{0,0,12},1.f,-.1f,70}, live={{d,0,12},Turn(1.f+turn),-.2f,85}, o={}; float to[3]={d,0,11},sp=0; g.Start(a,to,5000); OK(g.on&&g.ms>=850&&g.ms<=1700&&(d>40||g.ms<1100));
+   OK(g.Step(5000,live,o,sp)&&std::fabs(o.pos[0])<.001f&&std::fabs(o.yaw-a.yaw)<.001f&&o.fov==70&&std::fabs(sp-.45f)<.001f);
+   Pose was=o; float high=0,maxStep=0; bool run=true,lit=false; for(uint32_t t=5016;run;t+=16){ live.pos[1]+=.2f; run=g.Step(t,live,o,sp); if(!run) o=live; float s=0; for(int i=0;i<3;i++) s+=(o.pos[i]-was.pos[i])*(o.pos[i]-was.pos[i]); s=std::sqrt(s); if(s>maxStep)maxStep=s;
+     OK(std::fabs(Turn(o.yaw-was.yaw))<.16f); OK(g.glow>=0&&g.glow<=.6001f); if(g.glow>.55f)lit=true; OK(sp>=.449f&&sp<=1.0001f); if(o.pos[2]>high)high=o.pos[2]; was=o; OK(t<7000); }
+   OK(sp==1&&was.pos[0]==d&&was.yaw==live.yaw); OK(lit&&g.glow==0); if(!(maxStep<.45f+d*.07f))printf("passo %f d %f\n",maxStep,d); OK(maxStep<.45f+d*.07f); OK(high>12.f+(d>100?25.f:.1f)&&(d>40||high<14.5f)); }
+ { Glide g; g.Reset(); g.cfg.on=0; Pose a={{0,0,0},0,0,70},o; float to[3]={9,0,0},s; g.Start(a,to,0); OK(!g.Step(10,a,o,s)); g.cfg.on=1; g.cfg.time=2; g.Start(a,to,0); OK(g.ms>1700); }
+ { float f[3]={.6f,-.7f,-.3872983f},p[3]={1,2,3},r[3],q[3],u[3]; Axes(PoseOf(f,p,70),1,r,q,u); OK(std::fabs(q[0]-f[0])+std::fabs(q[1]-f[1])+std::fabs(q[2]-f[2])<.001f); OK(std::fabs(r[0]*q[0]+r[1]*q[1]+r[2]*q[2])<.001f&&std::fabs(u[0]*q[0]+u[1]*q[1]+u[2]*q[2])<.001f&&u[2]>0);
+   float x=q[1]*u[2]-q[2]*u[1]; OK(std::fabs(x-r[0])<.001f); }
+ // camera do beijo: entra e sai sem salto, olhando para os dois
+ { Shot s; s.Reset(); float m[3]={10,10,5}; Pose live={{4,10,6.5f},0,-.1f,70},o,was=live; s.Start(m,0,1,1000); OK(s.Step(1000,live,o)&&std::fabs(o.pos[0]-4)<.001f); uint32_t t=1000; bool run=true;
+   while(run){ t+=16; if(t>7000)s.Leave(t); run=s.Step(t,live,o); if(!run)o=live; float d=0; for(int i=0;i<3;i++)d+=std::fabs(o.pos[i]-was.pos[i]); OK(d<.4f&&std::fabs(Turn(o.yaw-was.yaw))<.1f); was=o; OK(t<9000);
+     if(t==5000){ float a=std::atan2(10-o.pos[1],10-o.pos[0]); OK(std::fabs(Turn(a-o.yaw))<.01f&&o.pos[1]<10); } } OK(t>7700); }
+ // carinho: o que o botao faz em cada situacao
+ { Love l; l.told=true; l.Reset(); LoveInput q={}; q.with=q.playing=q.outside=q.feet=q.clear=q.cj=true; q.dist=2;q.bond=60;q.door=-1;q.money=500;q.ms=1000; auto press=[&]{ q.ms+=250; q.key=true; LoveOut o=l.Step(q); q.key=false; return o; }; auto grab=[&]{ q.ms+=250; q.hold=true; LoveOut o=l.Step(q); q.hold=false; return o; }; auto wait=[&](int n){ LoveOut o={},r={}; while(n--){ q.ms+=250; o=l.Step(q); if(o.act||o.msg) r=o; } return r; };
+   OK(press().act==LV_KISS&&!l.on); q.speed=1.5f; OK(press().act==LV_KISS&&!l.on); OK(grab().act==LV_TAKE&&l.on); OK(wait(40).act==LV_NONE&&l.on); OK(grab().act==LV_LET&&!l.on); q.speed=0; OK(grab().act==LV_TAKE&&l.on); OK(press().act==LV_KISS&&!l.on);
+   q.speed=1.5f; for(int k=0;k<9;k++){ OK(grab().act==LV_TAKE); LoveInput keep=q; if(k==0)q.stars=1; if(k==1)q.armed=true; if(k==2)q.hurt=true; if(k==3)q.with=false; if(k==4)q.mission=true; if(k==5)q.dist=13; if(k==6)q.feet=false; if(k==7)q.sprint=true; if(k==8)q.playing=false; OK(wait(k==6?12:6).act==LV_LET&&!l.on); uint32_t t=q.ms; q=keep; q.ms=t; wait(2); }
+   grab(); q.feet=false; wait(2); q.feet=true; wait(8); OK(l.on); grab();
+   q.bond=40; q.speed=0; OK(grab().act==LV_TAKE); { LoveOut o=press(); OK(o.msg==LM_LOW&&o.need==50&&l.on); } OK(grab().act==LV_LET); q.bond=30; { LoveOut o=grab(); OK(o.msg==LM_LOW&&o.need==35); } l.cfg.hands=0; OK(grab().msg==LM_OFF); l.cfg.hands=1; q.stars=1; OK(grab().msg==LM_STARS); q.stars=0;
+   q.door=3; OK(wait(1).msg==LM_DOOR); OK(wait(100).msg==LM_NONE); OK(press().act==LV_DINNER); q.money=10; OK(press().msg==LM_MONEY); q.money=500; q.cj=false; OK(press().msg==LM_ONLY_CJ); q.cj=true; q.bond=10; OK(press().msg==LM_LOW); q.bond=90; q.outside=false; OK(press().act==LV_KISS); q.outside=true;
+   q.door=-1; q.stars=1; OK(press().msg==LM_STARS); q.stars=0; q.with=false; OK(press().msg==LM_CALL); q.with=true; q.dist=7; OK(press().msg==LM_FAR); q.dist=2; q.feet=false; OK(press().msg==LM_FOOT); q.feet=true; q.mission=true; OK(press().msg==LM_NOT_NOW); q.mission=false;
+   l.told=false; l.Reset(); int hints=0; for(int i=0;i<400;i++) hints+=wait(1).msg==LM_HINT; OK(hints==1);
+   OK(Love::KissKind(40)==1&&Love::KissKind(60)==2&&Love::KissKind(80)==3); OK(l.KissPoints(5000)==2&&l.KissPoints(100000)==0&&l.KissPoints(185001)==2); OK(l.DinnerPoints(5000)==8&&l.DinnerPoints(700000)==0&&l.DinnerPoints(725001)==8); }
+ // de maos dadas: com passo diferente do dele, em linha reta, em curva e parando, ela fica ao lado
+ for(float side:{-1.f,1.f}) for(float base:{1.25f,1.5f,1.8f}){ Walk w; w.Reset(); float me[3]={0,0,0}, it[3]={2,-2,0}, head=0, dir=0; float worst=0; const float dt=1/30.f, v=1.5f; int orders=0;
+   for(int i=0;i<30*60;i++){ float t=i*dt, sp=t>40&&t<46?0:v; if(t>15&&t<20) head+=.3f*dt; if(t>25&&t<25.5f) head-=3.f*dt; me[0]+=-std::sin(head)*sp*dt; me[1]+=std::cos(head)*sp*dt;
+     orders+=w.Step(dt,me,head,sp,it,side,.8f); float x=w.x-it[0],y=w.y-it[1],d=std::sqrt(x*x+y*y);
+     if(w.mode!=Walk::STAND&&d>.05f){ float want=std::atan2(-x,y); float a=Turn(want-dir),m=6*dt; dir+=a>m?m:a<-m?-m:a; float s=(w.run||w.mode==Walk::FETCH?4.f:base*w.pace)*dt; it[0]+=-std::sin(dir)*s; it[1]+=std::cos(dir)*s; }
+     float gx=it[0]-me[0],gy=it[1]-me[1],g=std::sqrt(gx*gx+gy*gy); bool calm=(t>8&&t<15)||(t>21&&t<25)||(t>30&&t<40)||(t>43&&t<46)||t>52; if(calm&&g>worst)worst=g; }
+   if(!(worst<1.4f)) printf("maos: lado %.0f, passo %.2f, pior distancia %.2f, ordens %d\n",side,base,worst,orders);
+   OK(worst<1.4f); OK(orders<20); }
+ // restaurantes: cada porta e achada, e nenhuma fica em cima de outra
+ { int n_=sizeof DOOR/sizeof*DOOR; for(int i=0;i<n_;i++){ OK(DoorNear(DOOR[i].x+3,DOOR[i].y,DOOR[i].z+1,6)==i); OK(DOOR[i].food<(int)(sizeof FOOD/sizeof*FOOD)); } OK(DoorNear(0,0,0,6)==-1); OK(FOOD[TRUCK].area==1&&FOOD[REST2].area==6&&FOOD[CHICKEN].area==9); }
  OK(SwapConfig().maxDist==150.f);
  { OK(StickAsArrow(0x80,-30000)==4&&StickAsArrow(0x80,30000)==8&&StickAsArrow(0x80,9000)==0&&StickAsArrow(0,30000)==0);
    int16_t g[24]={}; OK(GameButtons(g)==0); g[19]=255; g[11]=255; OK(GameButtons(g)==0x88); g[11]=0; g[2]=-120; OK(GameButtons(g)==0x84); g[19]=0; g[13]=255; g[10]=255; OK(GameButtons(g)==0x24); }
@@ -228,5 +259,56 @@ int main(){
    p.cfg.on=0; q.girl=5; OK(go(3000)[PK_MONEY]==0); }
  { Heat a,b; a.Reset(); b.Reset(); a.AddZone(0,0,2); b.AddZone(0,0,2); Input q{}; q.playing=true;q.carRef=-1;q.copDist=-1; float l=a.z[0].left;
    for(int i=0;i<=60;i++){ q.ms=1000+i*1000;q.clockMin=i; q.cool=1;a.Step(q); q.cool=2;b.Step(q);} OK(l-a.z[0].left==60&&l-b.z[0].left==120); }
+ // comentario do LibertyCity: a pintura limpa so o carro; zona, roupa, rosto, arma e cumplice continuam
+ for(int fuga=0;fuga<2;fuga++){ Heat h; h.Reset(); Input q{}; q.ms=100000;q.clockMin=600;q.playing=true;q.carRef=5;q.carModel=400;q.c1=1;q.c2=2;q.copDist=8;q.sig[0]=11;q.sig[1]=22;q.sig[2]=33;q.partner=4;
+   int ev[16]={}; auto S=[&](int k){while(k--){q.ms+=250;ev[h.Step(q).ev]++;}}; S(4); q.stars=3;q.carRef=-1;S(20);q.carRef=5;S(20); q.copDist=-1; if(!fuga){q.stars=0;S(80);OK(ev[EV_ZONE]==1);}
+   q.blocked=true;S(4);q.c1=77; if(fuga==1)S(8); q.stars=0;S(8);q.blocked=false;S(8); int z=0,c=0; for(auto&i:h.z)z+=i.on; for(auto&i:h.c)c+=i.on;
+   OK(z==1&&c==0&&h.k[0].on&&h.k[1].on&&h.k[2].on&&h.mate.on); OK(ev[EV_ZONE_PAINTED]==fuga&&ev[EV_CAR_CLEAN]>=1-fuga); q.copDist=8; S(80); OK(ev[EV_RECOGNISED_LOOK]>0); }
+ { Heat h; h.Reset(); Input q{}; q.ms=100000;q.clockMin=600;q.playing=true;q.carRef=5;q.carModel=400;q.copDist=-1;q.sig[0]=11; int ev[16]={}; auto S=[&](int k){while(k--){q.ms+=250;ev[h.Step(q).ev]++;}};
+   S(4);q.stars=1;S(4);q.copDist=30;S(4);q.copDist=-1;q.c1=77;S(4);q.stars=0;S(8); OK(!h.k[0].on&&ev[EV_CAR_MARKED]==1&&ev[EV_ZONE]==1&&ev[EV_ZONE_PAINTED]==0); } // ninguem viu a roupa: aviso normal
+ { // o R3 no carro: nunca chega ao jogo num atalho, nem com a namorada
+   auto T=[](Shock::Who w,bool car,int before,int with,int after,int rest){Shock s;s.Reset();unsigned t=5000;int n=0;
+     for(int i=0;i<before;i+=16)n+=s.Step(t+=16,true,false,car,w);for(int i=0;i<with;i+=16)n+=s.Step(t+=16,true,true,car,w);for(int i=0;i<after;i+=16)n+=s.Step(t+=16,true,false,car,w);for(int i=0;i<rest;i+=16)n+=s.Step(t+=16,false,false,car,w);return n;};
+   for(int w=0;w<3;w++)for(int b:{0,50,300,700,1200})for(int a:{0,50,900,3000})OK(T((Shock::Who)w,true,b,100,a,1000)==0);
+   OK(T(Shock::ALONE,true,150,0,0,1000)>10&&T(Shock::ALONE,true,150,0,0,1000)<25); OK(T(Shock::ALONE,true,900,0,0,1000)==0); OK(T(Shock::ALONE,true,1700,0,0,0)>5);
+   OK(T(Shock::COMPANY,true,150,0,0,1000)==0&&T(Shock::COMPANY,true,1700,0,0,0)>5); for(int b:{100,900,5000})OK(T(Shock::GIRL,true,b,0,0,1000)==0);
+   OK(T(Shock::ALONE,false,200,0,0,500)==0&&T(Shock::GIRL,false,600,0,0,0)>10);
+   Shock s;s.Reset();unsigned t=5000;int n=0;for(int i=0;i<9;i++)s.Step(t+=16,true,true,true,Shock::ALONE);for(int k=0;k<3;k++){for(int i=0;i<9;i++)n+=s.Step(t+=16,true,false,true,Shock::ALONE);for(int i=0;i<30;i++)n+=s.Step(t+=16,false,false,true,Shock::ALONE);}OK(n==0); } // apertos repetidos logo depois do atalho
+ // esperar e voltar
+ { Stay y; y.Reset(); StayInput q={}; q.ms=1000; q.with=q.can=q.feet=true; q.dist=3; q.toGoal=9;
+   auto S=[&](int k){ q.ms+=250; q.key=k==1; q.call=k==2; return y.Step(q); };
+   OK(S(0).act==ST_NONE); OK(S(1).act==ST_AWAY&&y.st==Stay::GOING); OK(S(0).act==ST_NONE); q.toGoal=1; OK(S(0).act==ST_STAND&&y.st==Stay::WAIT); OK(S(0).act==ST_NONE);
+   OK(S(1).act==ST_COME&&y.st==Stay::FOLLOW); q.dist=30; { StayOut o=S(2); OK(o.act==ST_COME&&o.msg==SY_COME&&!y.st); } OK(S(1).act==ST_AWAY); OK(S(2).act==ST_COME&&!y.st);
+   q.dist=3; q.toGoal=9; S(1); int i=0; while(y.st==Stay::GOING&&i<99){S(0);i++;} OK(i>=40&&i<=42&&y.st==Stay::WAIT); // preso no caminho: para onde esta
+   q.dist=120; OK(S(0).act==ST_NONE&&y.st==Stay::WAIT); q.hurt=true; { StayOut o=S(0); OK(o.act==ST_COME&&o.msg==SY_HURT); } OK(S(0).act==ST_NONE); q.hurt=false;
+   q.dist=2; q.inCar=true; q.feet=false; { StayOut o=S(1); OK(!o.act&&o.msg==SY_CAR&&!y.st); } OK(S(2).act==ST_COME); q.inCar=false; OK(S(1).msg==SY_NOT_NOW); q.feet=true;
+   q.can=false; OK(S(1).msg==SY_NOT_NOW&&!y.st); q.can=true; S(1); q.can=false; OK(S(0).act==ST_NONE&&y.st); q.with=false; OK(S(1).act==ST_NONE&&!y.st); }
+ { GetOff g; g.Reset(); uint32_t q=9000; auto G=[&](bool p,bool m,bool t){ q+=250; return g.Step(q,p,m,t); };
+   for(int i=0;i<9;i++) OK(G(false,true,false)==GetOff::NONE); // a troca deixou cada um no seu lugar: fica
+   OK(G(true,true,true)==GetOff::NONE); OK(G(false,true,false)==GetOff::NONE); OK(G(false,true,false)==GetOff::ORDER); int n2=0; for(int i=0;i<32;i++) n2+=G(false,true,false)==GetOff::ORDER; OK(n2==2);
+   OK(G(false,false,false)==GetOff::OUT_); OK(G(false,false,false)==GetOff::NONE); OK(G(false,true,false)==GetOff::NONE);
+   G(true,true,true); G(false,true,false); G(false,true,false); OK(g.on); OK(G(true,true,true)==GetOff::CANCEL&&!g.on);
+   G(true,true,false); OK(!g.on); g.Reset(); g.Ask(q+250); OK(G(false,true,false)==GetOff::ORDER); } // chamado
+ { Taps t={}; auto T=[&](uint32_t m,bool k){return t.Step(m,k);}; OK(T(1000,true)==0); OK(T(1100,false)==0); OK(T(1340,false)==0); OK(T(1360,false)==1); OK(T(1500,false)==0);
+   OK(T(2000,true)==0); OK(T(2080,false)==0); OK(T(2250,true)==2); OK(T(2300,false)==0); OK(T(3000,false)==0); // dois toques nao viram tambem um
+   OK(T(4000,true)==0); OK(T(4360,true)==1); OK(T(5000,true)==0); OK(T(5100,false)==0); }
+ { Ride d={}; auto T=[&](uint32_t m,bool k,bool c){return d.Step(m,k,c);}; OK(T(1000,true,false)==Ride::PASS); OK(T(1100,false,false)==Ride::PASS);
+   OK(T(2000,true,true)==Ride::HIDE); OK(T(2100,true,true)==Ride::HIDE); OK(T(2150,false,true)==Ride::TAP); OK(T(2200,false,true)==Ride::TAP); OK(T(2300,false,true)==Ride::PASS);
+   OK(T(3000,true,true)==Ride::HIDE); OK(T(3460,true,true)==Ride::SEAT); OK(T(3600,true,true)==Ride::HIDE); OK(T(3700,true,false)==Ride::HIDE); OK(T(3800,false,false)==Ride::PASS); }
+ { Fetch t; t.Reset(); t.Ask(9000); OK(t.Step(9000,true,30)==Fetch::GO); OK(t.Step(9250,true,12)==Fetch::NONE&&t.on); OK(t.Step(9500,true,7)==Fetch::NEAR_&&!t.on);
+   t.Ask(20000); t.Step(20000,true,30); OK(t.Step(41000,true,30)==Fetch::NEAR_); OK(t.Step(41250,true,30)==Fetch::NONE);
+   t.Ask(50000); int go=0; for(uint32_t m=50000;m<90000;m+=250) go+=t.Step(m,true,100)==Fetch::GO; OK(go==8&&t.on); }
+ { Press p={}; OK(p.Step(100,true,true)==Press::SHORT); OK(p.Step(2000,true,false)==Press::NONE); OK(p.Step(2100,false,false)==Press::NONE); // o toque que liga nao dispensa
+   OK(p.Step(3000,true,false)==Press::NONE); OK(p.Step(3300,false,false)==Press::SHORT); OK(p.Step(3400,false,false)==Press::NONE);
+   OK(p.Step(4000,true,false)==Press::NONE); OK(p.Step(6990,true,false)==Press::NONE); OK(p.Step(7000,true,false)==Press::LONG_); OK(p.Step(8500,true,false)==Press::NONE); OK(p.Step(8600,false,false)==Press::NONE); }
+ { Love l; l.Reset(); LoveInput q={}; q.ms=9000;q.twice=q.with=q.playing=q.outside=q.cj=q.feet=q.clear=true;q.dist=2;q.door=0;q.money=500;q.bond=40;
+   OK(l.Step(q).act==LV_FUN); q.bond=10; OK(l.Step(q).msg==LM_LOW); q.bond=40; q.stars=2; OK(l.Step(q).msg==LM_STARS); q.stars=0; l.on=true; OK(l.Step(q).act==LV_FUN&&!l.on); }
+ OK(ParsePad("R3+L1")==0x180); OK(ParsePad("share+r2")==(0x20|PAD_RT));
+{ Lost l; l.Reset(); uint32_t m=9000; auto T=[&](bool c,float d,float x,float z){return l.Step(m+=250,c,d,x,0,z,6);}; int k=0;
+   while(!T(true,46,1583+(k%2)*3,13)&&k<99)k++; OK(k==24); l.Reset(); for(int i=0;i<200;i++)OK(!T(true,60,i*1.5f,6)); // presa, e andando de verdade
+   l.Reset(); k=0; while(!T(true,60,k*1.5f,13)&&k<99)k++; OK(k==60); OK(!T(true,10,0,13)&&!l.on); T(true,60,0,6); OK(!T(false,60,0,6)&&!l.on); }
+ { // pintou longe da zona: os icones somem, mas roupa, rosto e arma continuam guardados e voltam na zona
+   fresh(); in.carRef=5;in.carModel=439;in.c1=1;in.sig[2]=31;in.stars=3;in.carRef=-1;in.copDist=8;S();in.carRef=5;S();in.copDist=-1;in.x=1100;S();in.c1=2;in.stars=0;OK(S().ev==EV_ZONE_PAINTED);
+   for(int i=0;i<ICONS;i++)OK(!h.known[i]); OK(h.k[0].on&&h.k[1].on&&h.k[2].on&&!h.FindCar(5)); in.x=0;S(); OK(h.known[CLOTHES]&&h.known[FACE]&&h.known[WEAPON]&&!h.known[SEEN_CAR]); }
  printf("%d verificacoes ok\n",n);
 }

@@ -1,4 +1,4 @@
-// HeatSA v1.0 - zona quente, Heat do veiculo e do personagem para GTA SA 1.0 US
+// HeatSA v1.1.10 - zona quente, Heat do veiculo e do personagem para GTA SA 1.0 US
 #include <windows.h>
 #include <cstdio>
 #include <cstdarg>
@@ -35,7 +35,7 @@ static Vec Pos(uint8_t* e) { uint8_t* m = Mem<uint8_t*>((uintptr_t)e + 0x14); re
 static uint8_t* CarOf(uint8_t* ped) { return (Mem<uint32_t>((uintptr_t)ped + 0x46C) & 0x100) ? Mem<uint8_t*>((uintptr_t)ped + 0x58C) : nullptr; }
 static int VehicleRef(uint8_t* v) {
     Pool* p = Mem<Pool*>(0xB74494); int i = (int)((v - p->obj) / 0xA18);
-    return i >= 0 && i < p->size ? (i << 8) | p->flags[i] : -1;
+    return i >= 0 && i < p->size && !(p->flags[i] & 0x80) ? (i << 8) | p->flags[i] : -1; // 0x80: vaga livre, o carro ja foi apagado
 }
 
 // Distancia do policial mais proximo que esta vendo o CJ, ou -1
@@ -103,7 +103,19 @@ static int GirlsNear(uint8_t* player) {
 
 static void FixFxsFuncs();
 static int Clock() { return Mem<uint8_t>(0xB70153) * 60 + Mem<uint8_t>(0xB70152); }
-static void Say(const char* t) { if (heat.cfg.showMessages) SetHelpMessage(t, true, false, false); }
+// O jogo descarta qualquer ajuda enquanto mostra o texto da oficina ou um titulo grande: o aviso espera a vez
+static char held[200]; static uint32_t heldAt;
+static bool HelpFree() { return !Mem<uint8_t>(0x96C014) && !Mem<uint8_t>(0xBAAEC0); }
+static void Help(const char* t) {
+    held[0] = 0; if (HelpFree()) { SetHelpMessage(t, true, false, false); return; }
+    snprintf(held, sizeof held, "%s", t); heldAt = Mem<uint32_t>(0xB7CB84);
+}
+static void HelpHeld(uint32_t now) {
+    if (!held[0]) return;
+    if (now - heldAt > 15000) { held[0] = 0; return; } // ja nao interessa, ou outro save foi carregado
+    if (HelpFree()) { Log("t=%u aviso que esperava: %.40s", now, held); SetHelpMessage(held, true, false, false); held[0] = 0; }
+}
+static void Say(const char* t) { if (heat.cfg.showMessages) Help(t); }
 
 // Avisos do vinculo esperam as ajudas do proprio jogo sairem da tela
 static void Notice(uint32_t now, const char* f, ...) { va_list v; va_start(v, f); vsnprintf(notice, sizeof notice, f, v); va_end(v); noticeAt = now; }
@@ -155,6 +167,7 @@ struct Cmd {
     explicit Cmd(uint16_t op) { memcpy(code, &op, 2); n = 2; }
     Cmd& I(int v)   { code[n++] = 1; memcpy(code + n, &v, 4); n += 4; return *this; }
     Cmd& F(float v) { code[n++] = 6; memcpy(code + n, &v, 4); n += 4; return *this; }
+    Cmd& S(const char* t) { int l = (int)strlen(t); if (l < 8) { code[n++] = 9; memset(code + n, 0, 8); memcpy(code + n, t, l); n += 8; } else { code[n++] = 0x0E; code[n++] = (uint8_t)l; memcpy(code + n, t, l); n += l; } return *this; } // texto curto ou com tamanho
     Cmd& Out(uint16_t slot) { code[n++] = 3; memcpy(code + n, &slot, 2); n += 2; return *this; }
     bool Run() {
         memset(thread, 0, sizeof thread); memcpy(thread + 8, "heatsa", 7);
@@ -168,7 +181,10 @@ static int denise = -1; // a namorada que esta com o CJ, seja qual for; quem ela
 static int Model() { return MODEL[callD.who]; }
 static const char* Name() { return NAME[callD.who]; }
 struct HotKey { int key, pad; char name[48]; bool down, hit; int pad2; char name2[48]; const char* Label(bool usePad) { static char k[2]; k[0] = (char)key; return usePad && pad ? name : k; } };
-static HotKey callKey = {'J', 0x84, "R3+ESQUERDA", false, false, 0x24, "BACK+ESQUERDA"}, swapKey = {'K', 0x88, "R3+DIREITA", false, false, 0x28, "BACK+DIREITA"};
+static HotKey callKey = {'J', 0x84, "R3+ESQUERDA", false, false, 0, "NAO"}, swapKey = {'K', 0x88, "R3+DIREITA", false, false, 0, "NAO"},
+    loveKey = {'L', 0x81, "R3+CIMA", false, false, 0, "NAO"}, handsKey = {'O', 0x82, "R3+BAIXO", false, false, 0, "NAO"};
+static bool callHold, loveTwice; static Press callPress; static Taps loveTaps; // segurar o botao de afastar: vai embora
+static Ride ride; static bool rideCan, rideAsk; // com a namorada: segurar o botao de entrar, perto do carro do CJ
 static uint8_t* PedOf(int h) { Pool* p = Mem<Pool*>(0xB74490); return p && h >= 0 && (h >> 8) < p->size && p->flags[h >> 8] == (h & 0xFF) ? p->obj + (h >> 8) * 0x7C4 : nullptr; }
 static int PedRef(uint8_t* c) { Pool* p = Mem<Pool*>(0xB74490); int i = (int)((c - p->obj) / 0x7C4); return (i << 8) | p->flags[i]; }
 static float Dist(const Vec& a, const Vec& b) { float x = a.x - b.x, y = a.y - b.y, z = a.z - b.z; return std::sqrt(x * x + y * y + z * z); }
@@ -182,13 +198,26 @@ static Place PlaceOf(uint8_t* c) {
     if (p.car && Mem<uint8_t*>((uintptr_t)p.car + 0x460) != c) for (int i = 0; i < 8; i++) if (Mem<uint8_t*>((uintptr_t)p.car + 0x464 + i * 4) == c) p.seat = i;
     return p;
 }
+// Por um pedestre num lugar apaga os carros encostados nele, menos os de missao. Numa troca, era o carro de onde o CJ tinha acabado de sair
+struct SaveCars {
+    uint8_t* car[64]; uint8_t was[64]; int n = 0;
+    explicit SaveCars(const Vec& at) {
+        Pool* p = Mem<Pool*>(0xB74494);
+        for (int i = 0; p && i < p->size && n < 64; i++) {
+            if (p->flags[i] & 0x80) continue;
+            uint8_t* v = p->obj + i * 0xA18; uint8_t& by = Mem<uint8_t>((uintptr_t)v + 0x4A4); if (by == 2 || Dist(Pos(v), at) > 25.f) continue;
+            car[n] = v; was[n++] = by; by = 2; // so durante o comando: a contagem de carros do jogo nao muda
+        }
+    }
+    ~SaveCars() { for (int i = 0; i < n; i++) Mem<uint8_t>((uintptr_t)car[i] + 0x4A4) = was[i]; }
+};
 static Place Ground(const Vec& at, float heading) { return {nullptr, -1, at, heading}; }
 // Cria um parceiro com os mesmos ajustes que o jogo usa para os da Grove nas missoes
-static int MakePed(int type, int model, const Place& at, int weapon, int health) {
-    int h;
+static int MakePed(int type, int model, Place at, int weapon, int health) {
+    int h; if (at.car && VehicleRef(at.car) < 0) { Log("ERRO: o carro sumiu durante a troca"); at.car = nullptr; }
     if (at.car && at.seat < 0) { Cmd c(0x0129); c.I(VehicleRef(at.car)).I(type).I(model).Out(0).Run(); h = c.Get<int>(0); }
     else if (at.car) { Cmd c(0x01C8); c.I(VehicleRef(at.car)).I(type).I(model).I(at.seat).Out(0).Run(); h = c.Get<int>(0); }
-    else { Cmd c(0x009A); c.I(type).I(model).F(at.pos.x).F(at.pos.y).F(at.pos.z - 1.f).Out(0).Run(); h = c.Get<int>(0); } // o jogo soma 1 metro
+    else { SaveCars keep(at.pos); Cmd c(0x009A); c.I(type).I(model).F(at.pos.x).F(at.pos.y).F(at.pos.z - 1.f).Out(0).Run(); h = c.Get<int>(0); } // o jogo soma 1 metro
     if (!PedOf(h)) return -1;
     if (!at.car) Cmd(0x0173).I(h).F(at.heading).Run();
     Cmd(0x060B).I(h).I(65542).Run();
@@ -229,7 +258,9 @@ static void Join(int who) {
     Cmd(0x0940).I(group).I(1).Run(); Cmd(0x0631).I(group).I(who).Run();
 }
 static void DeniseJoin() { Join(denise); }
+static void HandsStop(const char* why);
 static void DeniseLeave(bool now) {
+    HandsStop("ela foi embora");
     uint8_t* d = PedOf(denise); if (!d) { denise = -1; return; }
     Cmd(0x06C9).I(denise).Run();
     if (now) Cmd(0x009B).I(denise).Run();
@@ -243,13 +274,13 @@ static int padIndex = -1; static DWORD padScan; static bool padUsed; // padUsed:
 static bool UsingPad() { return padIndex >= 0 || padUsed; }
 
 static int PadButtons() {
-    if (!callKey.pad && !swapKey.pad && !callKey.pad2 && !swapKey.pad2) return 0;
+    if (!callKey.pad && !swapKey.pad && !loveKey.pad && !handsKey.pad && !callKey.pad2 && !swapKey.pad2 && !loveKey.pad2 && !handsKey.pad2) return 0;
     if (!PadGet && !padTried) {
         padTried = true; HMODULE m = nullptr;
         for (const char* n : {"xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll"}) if (!m) m = GetModuleHandleA(n); // a mesma que o GInput ja usa
         for (const char* n : {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"}) if (!m) m = LoadLibraryA(n);
         if (m) PadGet = reinterpret_cast<decltype(PadGet)>(reinterpret_cast<void*>(GetProcAddress(m, "XInputGetState")));
-        Log(PadGet ? "ok: controle, atalhos %s e %s" : "sem XInput, atalhos %s e %s desligados", callKey.name, swapKey.name);
+        Log(PadGet ? "ok: controle, atalhos %s, %s, %s e %s" : "sem XInput, atalhos %s, %s, %s e %s so pelo jogo", callKey.name, swapKey.name, loveKey.name, handsKey.name);
     }
     int all = 0; static int loggedAs = -2;
     if (PadGet) { // soma os controles: com o Steam Link podem aparecer dois, e o primeiro pode ser o que esta parado
@@ -269,7 +300,7 @@ static int PadButtons() {
     if (loggedAs != padIndex) { loggedAs = padIndex; Log(padIndex < 0 ? "controle: nenhum pelo XInput, valem os botoes que o jogo recebe" : "controle: XInput na posicao %d", padIndex); }
     return all;
 }
-static bool gunHit, exitHit;
+static bool gunHit, exitHit, shockGave; static Shock shock; static Shock::Who company; // company: quem esta com o jogador
 static void PollKey() {
     DWORD pid = 0; HWND w = GetForegroundWindow(); if (w) GetWindowThreadProcessId(w, &pid);
     bool front = pid == GetCurrentProcessId(); int pad = front ? PadButtons() : 0;
@@ -285,9 +316,32 @@ static void PollKey() {
     const uintptr_t game = 0xB73458; // comandos ja traduzidos pelo jogo, de teclado, mouse ou controle
     if (Mem<int16_t>(game + 0x08) || Mem<int16_t>(game + 0x0C) || Mem<int16_t>(game + 0x22)) gunHit = true;
     if (Mem<int16_t>(game + 0x1E)) exitHit = true;
-    for (HotKey* k : {&callKey, &swapKey}) {
+    switch (ride.Step(GetTickCount(), front && Mem<int16_t>(game + 0x1E) != 0, rideCan)) {
+    case Ride::SEAT: rideAsk = true; // sem break
+    case Ride::HIDE: Mem<int16_t>(game + 0x1E) = 0; break;
+    case Ride::TAP:  Mem<int16_t>(game + 0x1E) = 255; break;
+    default: break;
+    }
+    // A pe, o R3 do jogo olha para tras e as setas dao ordens ao grupo. Num atalho nada disso acontece; o R3 sozinho so espera um instante.
+    // A seta do atalho continua escondida do jogo ate ser solta, senao valeria como apertada de novo
+    static int eaten; DWORD tick = GetTickCount(); uint8_t* me = FindPlayerPed(-1);
+    if (pad & 0xA0) eaten |= pad & 0xF;
+    eaten &= pad; if (UsingPad()) for (int i = 0; i < 4; i++) if (eaten >> i & 1) Mem<int16_t>(game + 0x10 + i * 2) = 0;
+    // O R3 so chega ao jogo quando nao e atalho (ver Shock)
+    if (me && UsingPad()) {
+        bool r3 = pad & 0x80, inCar = CarOf(me) != nullptr, give = shock.Step(tick, r3, (pad & 0xF) != 0, inCar, company);
+        if (r3 && !give) Mem<int16_t>(game + 0x26) = 0; else if (give && inCar) { if (!shockGave) Log("R3 entregue ao jogo no veiculo (bicos)"); Mem<int16_t>(game + 0x26) = 255; }
+        shockGave = give && inCar;
+    }
+    for (HotKey* k : {&callKey, &swapKey, &loveKey, &handsKey}) {
         bool typed = front && (GetAsyncKeyState(k->key) & 0x8000), down = typed || (k->pad && (pad & k->pad) == k->pad) || (k->pad2 && (pad & k->pad2) == k->pad2);
-        if (down && !k->down) { k->hit = true; Log("atalho de %s pelo %s, botoes %03X", k == &callKey ? "chamar" : "trocar", typed ? "teclado" : "controle", pad); }
+        if ((k == &loveKey || k == &handsKey) && !typed && (pad & 0xC)) down = false; // seta na diagonal: vale o lado
+        if (k == &callKey) { // com ela junto, o toque so vale ao soltar, porque segurar dispensa
+            Press::Kind p = callPress.Step(tick, down, callD.st == Call::OFF);
+            if (p == Press::SHORT) k->hit = true; else if (p == Press::LONG_) { callHold = true; Log("atalho de afastar segurado"); }
+        }
+        else if (k == &loveKey) { int n = loveTaps.Step(tick, down); if (n == 1) k->hit = true; else if (n == 2) { loveTwice = true; Log("dois toques"); } }
+        if (down && !k->down) { if (k == &swapKey || k == &handsKey) k->hit = true; Log("atalho de %s pelo %s, botoes %03X", k == &callKey ? "afastar" : k == &swapKey ? "trocar" : k == &loveKey ? "carinho" : "maos dadas", typed ? "teclado" : "controle", pad); }
         k->down = down;
     }
 }
@@ -324,7 +378,7 @@ static void TickCall(uint32_t now, uint8_t* ped, bool playing, bool mission, int
         else if (some >= 0) PickGirl(some); // ninguem pode vir: a mensagem explica por que
     }
     uint8_t* d = PedOf(denise);
-    CallInput in = {}; in.ms = now; in.clockMin = Clock(); in.key = callKey.hit; callKey.hit = false;
+    CallInput in = {}; in.ms = now; in.clockMin = Clock(); in.key = callD.st == Call::OFF ? callKey.hit : callHold; if (callD.st == Call::OFF) callKey.hit = false; callHold = false; // o toque curto com ela junto fica para TickStay
     in.girlfriend = Dating(callD.who); in.playing = playing; in.mission = mission;
     in.outside = Mem<int>(0xB72914) == 0; in.date = (date & 0x22) != 0; // bits 1 e 5: encontro em andamento
     in.bond = AnyBond() ? bonds[callD.who].s.value : 100.f; in.near_ = near_ >> callD.who & 1;
@@ -352,7 +406,7 @@ static void TickCall(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     char b[200]; const char *a = Name(), *k = callKey.Label(UsingPad()); int h = (callD.hurt[callD.who] + 59) / 60;
     switch (o.msg) {
     case MSG_COMING:   snprintf(b, sizeof b, "%s: ~g~ja estou indo~w~! Espere por perto.", a); break;
-    case MSG_WITH:     snprintf(b, sizeof b, "A %s esta com voce. Ela anda, entra no carro e luta ao seu lado. Aperte ~y~%s~w~ para dispensar.", a, k); break;
+    case MSG_WITH:     snprintf(b, sizeof b, "A ~g~%s~w~ chegou. ~y~%s~w~: ela espera; segurando, vai embora.", a, k); break;
     case MSG_BYE:      snprintf(b, sizeof b, "A %s foi embora.", a); break;
     case MSG_LOST:     snprintf(b, sizeof b, "A %s ficou para tras e foi embora.", a); break;
     case MSG_MISSION:  snprintf(b, sizeof b, "A %s foi embora por causa da missao.", a); break;
@@ -369,7 +423,7 @@ static void TickCall(uint32_t now, uint8_t* ped, bool playing, bool mission, int
 
 // Trocar de personagem. O jogo so conhece um jogador, entao o corpo do jogador recebe o modelo da
 // Denise e vai para o lugar dela, e um pedestre com o modelo e a roupa do CJ fica no lugar dele.
-static Swap swap_; static Heat otherHeat, girlHeat[GIRLS]; /* otherHeat: de quem o jogador nao controla agora */ static int cjPed = -1; static bool needBuild, savedAsDenise;
+static Swap swap_; static Heat otherHeat, girlHeat[GIRLS]; /* otherHeat: de quem o jogador nao controla agora */ static int cjPed = -1; static bool cjStays; /* o CJ espera ao volante */ static bool needBuild, savedAsDenise;
 struct Loadout { int type[13], ammo[13], cur, group; float health, armour, npcHealth; };
 static Loadout cj;
 static uint8_t* rebuild;
@@ -399,7 +453,7 @@ static bool BadVehicle(uint8_t* c) {
     int t = Mem<int>((uintptr_t)v + 0x594); return !(t == 0 || t == 1 || t == 2 || t == 9 || t == 10) || Mem<float>((uintptr_t)v + 0x4C0) < 250.f; // pegando fogo
 }
 static bool Settled(uint8_t* c) {
-    uint8_t* v = CarOf(c); if (!v) return OnFeet(c);
+    uint8_t* v = CarOf(c); int st = Mem<int>((uintptr_t)c + 0x530); if (!v) return OnFeet(c) && !(st >= 57 && st <= 61); // 57 a 61: puxando alguem, sendo puxado, entrando ou saindo de um carro
     if (Mem<int>((uintptr_t)c + 0x530) != 50) return false; // 50 = sentado; entrando ou saindo tem outro estado
     if (Mem<uint8_t*>((uintptr_t)v + 0x460) == c) return true;
     for (int i = 0; i < 8; i++) if (Mem<uint8_t*>((uintptr_t)v + 0x464 + i * 4) == c) return true;
@@ -429,8 +483,8 @@ static bool faded;
 static void Fade(bool in) { if (in && !faded) return; faded = !in; Cmd(0x016A).I(400).I(in).Run(); }
 
 // O parceiro: dirige com o jogador de passageiro, ou atira na policia da janela
-static Pilot pilot; static Fetch fetch_; static float fleeBefore; static bool npcGun, playerGun; static uint32_t npcGunAt, playerGunAt;
-static void ForgetEscort() { pilot.Reset(); fetch_.Reset(); fleeBefore = 0; npcGun = playerGun = gunHit = exitHit = false; npcGunAt = playerGunAt = 0; }
+static Pilot pilot; static Fetch fetch_; static Lost lost; static Stay stay; static GetOff off; static uint32_t handsWant; /* pediu as maos com algo entre os dois: ela da a volta primeiro */ static float fleeBefore; static bool npcGun, playerGun; static uint32_t npcGunAt, playerGunAt;
+static void ForgetEscort() { pilot.Reset(); fetch_.Reset(); lost.Reset(); stay.Reset(); off.Reset(); handsWant = 0; fleeBefore = 0; npcGun = playerGun = gunHit = exitHit = false; npcGunAt = playerGunAt = 0; }
 
 // Carro em chamas
 static Fire fire; static int fireRef = -1; static uint32_t aiDroveAt; static float carLife;
@@ -440,52 +494,57 @@ static uint8_t* CarOfRef(int ref) {
 }
 static bool Burning(uint8_t* car) { return car && !Wrecked(car) && Mem<float>((uintptr_t)car + 0x4C0) < 250.f; }
 
+// Garagens (a da policia, a de carros apreendidos, as das casas) guardam ou apagam os carros quando o jogador se afasta, com quem estiver dentro.
+// O jogo so poupa carros de missao: o do parceiro vale como um enquanto ele estiver la sem o jogador
+static int keptRef = -1; static uint8_t keptWas;
+static void KeepCar(uint8_t* ped, uint8_t* mate) {
+    uint8_t* car = mate && Mem<float>((uintptr_t)mate + 0x540) > 0.f ? CarOf(mate) : nullptr; if (car && (car == CarOf(ped) || Wrecked(car))) car = nullptr;
+    int ref = car ? VehicleRef(car) : -1; if (ref == keptRef) return;
+    auto CreatedBy = [](uint8_t* v) -> uint8_t& { return Mem<uint8_t>((uintptr_t)v + 0x4A4); }; const auto Set = (void (__thiscall*)(void*, int))0x6D5D70; // acerta tambem a contagem de carros do jogo
+    if (uint8_t* old = CarOfRef(keptRef)) if (CreatedBy(old) == 2) Set(old, keptWas);
+    keptRef = -1;
+    if (car && CreatedBy(car) != 2) { keptWas = CreatedBy(car); Set(car, 2); keptRef = ref; }
+}
+
 struct Speed { uint8_t* car; float v[6]; };
 static Speed SpeedOf(uint8_t* car) { Speed s = {car, {}}; if (car) memcpy(s.v, car + 0x44, sizeof s.v); return s; }
 static void KeepSpeed(const Speed& s) { if (s.car) { Cmd(0x0918).I(VehicleRef(s.car)).I(1).Run(); memcpy(s.car + 0x44, s.v, sizeof s.v); } }
+static bool Doing(uint8_t* c, int task) { uint8_t* m = Mem<uint8_t*>((uintptr_t)c + 0x47C); return m && ((void* (__thiscall*)(void*, int))0x681740)(m + 4, task); } // 700 e 701: entrando num veiculo; 704: saindo
 static bool GetOut(uint8_t* ped, int me) { // sai na hora, sem animacao
-    if (CarOf(ped)) Cmd(0x0792).I(me).Run();
+    if (CarOf(ped) || Doing(ped, 700) || Doing(ped, 701) || Doing(ped, 704)) Cmd(0x0792).I(me).Run();
     if (!CarOf(ped)) return true;
     Log("ERRO: o jogador nao saiu do veiculo"); return false;
 }
-static void PutPlayer(int me, const Place& p) {
+static void PutPlayer(int me, Place p) {
+    if (p.car && VehicleRef(p.car) < 0) { Log("ERRO: o carro sumiu durante a troca"); p.car = nullptr; }
     uint8_t* self = PedOf(me); float d = self ? Dist(Pos(self), p.pos) : 0;
     if (d > 50.f) { // longe: o chao e o cenario precisam estar la antes, como o jogo faz nas missoes
         uint32_t t = GetTickCount(); Cmd(0x04E4).F(p.pos.x).F(p.pos.y).Run(); Cmd(0x03CB).F(p.pos.x).F(p.pos.y).F(p.pos.z).Run();
         Log("troca de longe: %.0f m, cenario carregado em %u ms", d, (unsigned)(GetTickCount() - t));
     }
-    if (!p.car) { Cmd(0x09BC).I(me).F(p.pos.x).F(p.pos.y).F(p.pos.z).Run(); Cmd(0x0173).I(me).F(p.heading).Run(); }
+    if (!p.car) { SaveCars keep(p.pos); Cmd(0x09BC).I(me).F(p.pos.x).F(p.pos.y).F(p.pos.z).Run(); Cmd(0x0173).I(me).F(p.heading).Run(); }
     else if (p.seat < 0) Cmd(0x036A).I(me).I(VehicleRef(p.car)).Run();
     else Cmd(0x0430).I(me).I(VehicleRef(p.car)).I(p.seat).Run();
 }
-// Camera da troca, com os comandos que as cenas do jogo usam. O jogador ja controla o outro enquanto ela passa.
-static GlideConfig glide; static bool gliding; static uint32_t glideEnd; static float glideFrom[3], glideLook[3], slowSet;
-static void GlideStop() {
-    if (!gliding) return;
-    gliding = false; Cmd(0x092F).I(0).Run(); Cmd(0x0930).I(0).Run(); Cmd(0x0925).Run(); Cmd(0x02EB).Run(); Cmd(0x0373).Run();
-    if (Mem<float>(0xB7CB64) == slowSet) Cmd(0x015D).F(1).Run(); // se outro mod mudou, fica como esta
+// Camera: a do jogo continua funcionando, e o mod so muda o que aparece na tela enquanto a passagem dura.
+static Glide glide; static bool glideNear; static Pose glideFrom; static float slowSet = -1;
+static uint32_t RealMs() { static LARGE_INTEGER f; LARGE_INTEGER c; if (!f.QuadPart) QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (uint32_t)(c.QuadPart * 1000 / (f.QuadPart ? f.QuadPart : 1)); } // o GetTickCount anda de 16 em 16 ms
+static const uintptr_t CAM = 0xB6F028, CAM_RIGHT = CAM + 0x974, CAM_FRONT = CAM + 0x984, CAM_UP = CAM + 0x994, CAM_POS = CAM + 0x9A4, CAM_FOV = 0x8D5038;
+static Pose CameraNow() { return PoseOf(&Mem<float>(CAM_FRONT), &Mem<float>(CAM_POS), Mem<float>(CAM_FOV)); }
+static void ShowFrom(const Pose& p) {
+    float *r = &Mem<float>(CAM_RIGHT), *f = &Mem<float>(CAM_FRONT), *u = &Mem<float>(CAM_UP);
+    float side = (f[1] * u[2] - f[2] * u[1]) * r[0] + (f[2] * u[0] - f[0] * u[2]) * r[1] + (f[0] * u[1] - f[1] * u[0]) * r[2] < 0 ? -1.f : 1.f;
+    Axes(p, side, r, f, u); memcpy((void*)CAM_POS, p.pos, 12); Mem<float>(CAM_FOV) = p.fov;
+    ((void (__thiscall*)(void*, bool))0x50AFA0)((void*)CAM, true); ((void (__thiscall*)(void*, bool, bool))0x5150E0)((void*)CAM, false, false); // tela, e o que esta visivel nela
 }
-static void GlideMark() { // onde a camera esta antes da troca
-    const uint8_t* m = Mem<uint8_t*>(0xB6F028 + 0x14); if (!m) return;
-    const float *front = (const float*)(m + 0x10), *pos = (const float*)(m + 0x30);
-    for (int i = 0; i < 3; i++) { glideFrom[i] = pos[i]; glideLook[i] = pos[i] + front[i] * 8.f; }
+static void GameSpeed(float v) { // so mexe se a velocidade ainda for a normal ou a que o proprio mod colocou
+    float& now = Mem<float>(0xB7CB64); if (now != (slowSet < 0 ? 1.f : slowSet)) { slowSet = -1; return; }
+    if (v >= 1.f) { if (slowSet >= 0) now = 1.f; slowSet = -1; } else now = slowSet = v;
 }
-static void GlideStart(uint8_t* ped) {
-    uint8_t* car = CarOf(ped); uint8_t* e = car ? car : ped; Vec at = Pos(e), v = car ? Mem<Vec>((uintptr_t)car + 0x44) : Vec{0, 0, 0}; uint8_t* m = Mem<uint8_t*>((uintptr_t)e + 0x14);
-    float a = Heading(ped) / 57.29578f; Vec f = car && m ? *(Vec*)(m + 0x10) : Vec{-std::sin(a), std::cos(a), 0};
-    float speed[3] = {v.x * 50.f, v.y * 50.f, v.z * 50.f}; GlidePlan p = PlanGlide(glide, glideFrom, &at.x, &f.x, speed, car != nullptr);
-    Cmd(0x0925).Run(); Cmd(0x092F).I(1).Run(); Cmd(0x0930).I(1).Run();
-    Cmd(0x0936).F(glideFrom[0]).F(glideFrom[1]).F(glideFrom[2]).F(p.pos[0]).F(p.pos[1]).F(p.pos[2]).I(p.ms).I(1).Run();
-    Cmd(0x0920).F(glideLook[0]).F(glideLook[1]).F(glideLook[2]).F(p.look[0]).F(p.look[1]).F(p.look[2]).I(p.ms).I(1).Run();
-    if (glide.slow < 1.f && Mem<float>(0xB7CB64) == 1.f) { slowSet = glide.slow; Cmd(0x015D).F(slowSet).Run(); } else slowSet = -1;
-    gliding = true; glideEnd = Mem<uint32_t>(0xB7CB84) + p.ms;
-}
-static void GlideFrame() {
-    if (!gliding) return;
-    uint8_t* ped = FindPlayerPed(-1); uint32_t now = Mem<uint32_t>(0xB7CB84);
-    if (!ped || Mem<float>((uintptr_t)ped + 0x540) <= 0.f || (int)(glideEnd - now) <= 0 || glideEnd - now > 5000) GlideStop();
-}
-static void LookAhead() {  Cmd(0x02EB).Run(); Cmd(0x0373).Run(); }
+static void GlideStop() { glide.Reset(); GameSpeed(1.f); }
+static void GlideMark() { glideFrom = CameraNow(); } // onde a camera esta antes da troca
+static void GlideStart(uint8_t* ped) { uint8_t* car = CarOf(ped); Vec at = Pos(car ? car : ped); glide.Start(glideFrom, &at.x, RealMs()); }
+static void LookAhead() { Cmd(0x02EB).Run(); Cmd(0x0373).Run(); }
 static void SwapHeat(uint32_t now) {
     heat.LeaveChase();
     Heat h = heat; heat = otherHeat; otherHeat = h; heat.cfg = h.cfg; heat.Resume(now, Clock()); heat.lookHold = 0;
@@ -494,7 +553,7 @@ static void LogPlaces(const char* what, const Place& player, const Place& other)
     Log("%s: jogador %s, parceiro %s", what, !player.car ? "a pe" : player.seat < 0 ? "dirigindo" : "de passageiro", !other.car ? "a pe" : other.seat < 0 ? "dirigindo" : "de passageiro");
 }
 static bool ToDenise(uint8_t* ped, uint32_t now) {
-    uint8_t* d = PedOf(denise); if (!d) return false;
+    HandsStop("troca"); uint8_t* d = PedOf(denise); if (!d) return false;
     int me = PedRef(ped); Place mine = PlaceOf(ped), hers = PlaceOf(d); float life = Mem<float>((uintptr_t)d + 0x540) / 300.f;
     TakeLoadout(ped, cj); int gun = mine.car ? (cj.type[4] > 0 && cj.ammo[4] > 0 ? cj.type[4] : UZI) : CjGun(); if (gun) NeedWeapon(gun);
     Cmd(0x0247).I(0).Run(); Cmd(0x0247).I(Model()).Run(); Cmd(0x0247).I(UZI_MODEL).Run(); LoadNow(); // seguros enquanto durar a troca
@@ -503,18 +562,19 @@ static bool ToDenise(uint8_t* ped, uint32_t now) {
     float start = 300.f * cj.health / full; cj.npcHealth = start < 100.f ? 100.f : start > 300.f ? 300.f : start;
     Speed s1 = SpeedOf(mine.car), s2 = SpeedOf(hers.car); ForgetEscort();
     if (!GetOut(ped, me)) return false;
+    Log("troca, etapa 1: o CJ saiu do lugar, carro %d, o dela %d", mine.car ? VehicleRef(mine.car) : -1, hers.car ? VehicleRef(hers.car) : -1);
     Cmd(0x06C9).I(denise).Run(); Cmd(0x009B).I(denise).Run(); denise = -1;
     Unarm(me); cj.group = Mem<int>((uintptr_t)ped + 0x4D4);
     needBuild = false;
     Cmd(0x09C7).I(0).I(Model()).Run();
     if (uint8_t* info = Mem<uint8_t*>(0xA9B0C8 + Model() * 4)) Mem<int>((uintptr_t)ped + 0x4D4) = Mem<int>((uintptr_t)info + 0x24); // jeito de andar dela
     Cmd(0x048F).I(me).Run(); Cmd(0x01B2).I(me).I(UZI).I(600).Run(); Cmd(0x094E).I(me).I(1).Run();
-    PutPlayer(me, hers); if (hers.car) Cmd(0x01B9).I(me).I(UZI).Run();
+    Log("troca, etapa 2: modelo pronto"); PutPlayer(me, hers); Log("troca, etapa 3: jogador no lugar dela, carro do CJ %d", mine.car ? VehicleRef(mine.car) : -1); if (hers.car) Cmd(0x01B9).I(me).I(UZI).Run();
     cjPed = MakePed(4, 0, mine, gun, (int)cj.npcHealth);
     if (cjPed >= 0) { Cmd(0x094E).I(cjPed).I(1).Run(); if (!mine.car || mine.seat >= 0) Join(cjPed); } else Log("ERRO: o CJ nao foi criado");
     KeepSpeed(s1); if (s2.car != s1.car) KeepSpeed(s2);
-    if (!glide.on) LookAhead();
-    LogPlaces(Name(), hers, mine);
+    if (!(glide.cfg.on && glideNear)) LookAhead(); // perto, a camera continua olhando para o mesmo lado, como no GTA VI
+    cjStays = mine.car && mine.seat < 0 && mine.car != hers.car; LogPlaces(Name(), hers, mine);
     Mem<float>((uintptr_t)ped + 0x540) = full * (life < .1f ? .1f : life > 1.f ? 1.f : life); Mem<float>((uintptr_t)ped + 0x548) = 0;
     SwapHeat(now); return true;
 }
@@ -524,7 +584,7 @@ static Place Beside(const Place& p) { // um lugar para a Denise perto do jogador
 }
 // Volta para o CJ. swap: no lugar do CJ; senao, no lugar em que o jogador esta. withHer: a Denise continua junto.
 static void ToCj(uint8_t* ped, uint32_t now, bool swap, bool withHer) {
-    const bool asked = swap; int me = PedRef(ped); uint8_t* c = PedOf(cjPed);
+    HandsStop("troca"); const bool asked = swap; int me = PedRef(ped); uint8_t* c = PedOf(cjPed);
     Place mine = PlaceOf(ped), his = c ? PlaceOf(c) : mine;
     if (!c) swap = false; else if (mine.car && mine.car == his.car) swap = true; // no mesmo carro, o CJ sempre fica com o banco dele
     const Place to = swap ? his : mine;
@@ -535,11 +595,12 @@ static void ToCj(uint8_t* ped, uint32_t now, bool swap, bool withHer) {
     bool out = GetOut(ped, me); Cmd(0x048F).I(me).Run(); Unarm(me);
     Mem<int>((uintptr_t)ped + 0x4D4) = cj.group;
     Cmd(0x09C7).I(0).I(0).Run(); // antes de apagar o outro CJ, que segura o modelo na memoria
-    if (c) { Cmd(0x06C9).I(cjPed).Run(); Cmd(0x009B).I(cjPed).Run(); }
+    Log("volta, etapa 1: modelo pronto"); if (c) { Cmd(0x06C9).I(cjPed).Run(); Cmd(0x009B).I(cjPed).Run(); }
     cjPed = -1;
     if (needBuild) { Cmd(0x070D).I(0).Run(); needBuild = false; }
     GiveLoadout(ped, me, cj); Cmd(0x094F).I(me).Run();
-    if (out && (swap || to.car)) PutPlayer(me, to);
+    Log("volta, etapa 2: o outro CJ saiu"); if (out && (swap || to.car)) PutPlayer(me, to);
+    Log("volta, etapa 3: jogador no lugar do CJ");
     if (to.car) Cmd(0x01B9).I(me).I(cj.type[4] > 0 ? cj.type[4] : 0).Run(); // dentro do carro so da para usar submetralhadora
     float hp = cj.health * (left < 0 ? 0 : left > 1 ? 1 : left); Mem<float>((uintptr_t)ped + 0x540) = hp < 10.f ? 10.f : hp;
     callD.End(ACT_NONE, MSG_NONE, now); callD.lastClock = Clock(); denise = -1;
@@ -550,7 +611,7 @@ static void ToCj(uint8_t* ped, uint32_t now, bool swap, bool withHer) {
         if (denise >= 0) { callD.SpawnResult(true, now); callD.met = true; if (!hers.car || hers.seat >= 0) DeniseJoin(); }
     }
     KeepSpeed(s1); if (s2.car != s1.car) KeepSpeed(s2);
-    if (swap && !(asked && glide.on)) LookAhead(); // na troca pedida, a camera vai passando
+    if (swap && !(asked && glide.cfg.on && glideNear)) LookAhead();
     LogPlaces("voltou para o CJ", to, hers);
     Cmd(0x0249).I(Model()).Run(); Cmd(0x0249).I(UZI_MODEL).Run();
     SwapHeat(now);
@@ -572,7 +633,7 @@ static uint8_t* CopNear(const Vec& at, float range) {
     }
     return best;
 }
-static Perks perks;
+static Perks perks; static Love love;
 static void DriveBy(int who, int target, int seat, float range, int rate) {
     Cmd(0x0713).I(who).I(target).I(-1).F(0).F(0).F(0).F(range).I(8).I(seat != 1).I(rate).Run();
 }
@@ -611,6 +672,20 @@ static void TickFire(uint32_t now, uint8_t* ped, int mate, uint8_t* m, bool play
     default: break;
     }
 }
+static bool Clear(Vec a, Vec b) { a.z += .6f; b.z += .6f; return LineOfSightClear(&a, &b, true, false, false, false, false, true, false); } // so predios tapam
+// Um lugar perto do jogador, no mesmo piso, sem parede no meio e fora da tela
+static bool SpotNear(uint8_t* ped, Vec& out) {
+    Vec me = Pos(ped); float back = Heading(ped) / 57.29578f + 3.1415927f; me.z += .3f;
+    static const float turn[] = {0, .6f, -.6f, 1.2f, -1.2f, 1.9f, -1.9f, 2.6f, -2.6f};
+    for (float d : {9.f, 6.f, 4.f}) for (float t : turn) {
+        float a = back + t; Vec v = {me.x - std::sin(a) * d, me.y + std::cos(a) * d, me.z}, low = {v.x, v.y, v.z - 2.2f}, edge = {v.x - std::sin(a) * .6f, v.y + std::cos(a) * .6f, v.z};
+        if (!LineOfSightClear(&me, &edge, true, true, false, true, false, false, false)) continue; // parede ou carro
+        if (LineOfSightClear(&v, &low, true, false, false, true, false, false, false)) continue;   // sem chao
+        if (Cmd(0x00C2).F(v.x).F(v.y).F(v.z).F(1.5f).Run()) continue;                              // apareceria na tela
+        v.z -= .3f; out = v; return true;
+    }
+    return false;
+}
 static void TickEscort(uint32_t now, uint8_t* ped, bool playing, int stars) {
     int h = swap_.Active() ? cjPed : denise; uint8_t* c = PedOf(h); uint8_t* car = CarOf(ped);
     bool shoot = gunHit, leave = exitHit; gunHit = exitHit = false;
@@ -644,15 +719,38 @@ static void TickEscort(uint32_t now, uint8_t* ped, bool playing, int stars) {
             float k = std::fabs(w[2]) < .06f ? FleePush(in.speed, fleeBefore, in.speed > 0 ? (f.x * w[0] + f.y * w[1]) * 50.f / in.speed : 0) : 1.f;
             w[0] *= k; w[1] *= k; fleeBefore = in.speed * k;
         } else fleeBefore = 0;
-        float far_ = Dist(Pos(c), Pos(car ? car : ped)); Fetch::Act go = fetch_.Step(now, !it.car && !npcGun && !pilot.mode, far_);
-        if (go == Fetch::GO) { Log("t=%u parceiro longe, vem correndo: %.0f m", now, far_); Cmd(0x06C9).I(h).Run(); Cmd(0x05D9).I(h).I(PedRef(ped)).I(20000).F(6).Run(); }
+        if (together) cjStays = false;
+        GetOff::Act down = off.Step(now, car != nullptr, it.car != nullptr, together);
+        if (down == GetOff::ORDER) { npcGun = false; Cmd(0x06C9).I(h).Run(); Cmd(0x0633).I(h).Run(); Log("t=%u parceiro desce do carro tambem", now); } // no grupo, a ordem de descer nao valia
+        else if (down == GetOff::OUT_) { Log("t=%u parceiro desceu", now); if (!pilot.mode && !npcGun) Join(h); }
+        else if (down == GetOff::CANCEL && !in.driving) Cmd(0x0687).I(h).Run(); // o jogador voltou para o carro
+        float far_ = Dist(Pos(c), Pos(car ? car : ped)); Fetch::Act go = fetch_.Step(now, !it.car && !npcGun && !pilot.mode && !love.on && !stay.st, far_);
+        if (go == Fetch::GO) { { Vec a = Pos(c), b = Pos(ped); Log("t=%u parceiro longe, vem correndo: %.0f m, de %.0f,%.0f,%.0f ate %.0f,%.0f,%.0f", now, far_, a.x, a.y, a.z, b.x, b.y, b.z); } Cmd(0x06C9).I(h).Run(); Cmd(0x05D9).I(h).I(PedRef(ped)).I(20000).F(6).Run(); }
         else if (go == Fetch::NEAR_ && !it.car) { Log("t=%u parceiro voltou: %.0f m", now, far_); Cmd(0x0687).I(h).Run(); } // volta para o grupo no proximo segundo
+        // Preso em outro piso (a garagem da policia, por exemplo): o caminho do jogo e em linha reta e nunca chega
+        Vec from = Pos(c), at;
+        if (lost.Step(now, fetch_.on && !it.car && OnFeet(c) && (OnFeet(ped) || (car && in.speed < 2.f)), far_, from.x, from.y, from.z, Pos(ped).z)
+            && !(Cmd(0x00C2).F(from.x).F(from.y).F(from.z).F(1.5f).Run() && Clear(Pos(ped), from)) && SpotNear(ped, at)) { // nunca some a vista do jogador
+            Log("t=%u parceiro preso a %.0f m, em %.0f,%.0f,%.0f: chega em %.0f,%.0f,%.0f", now, far_, from.x, from.y, from.z, at.x, at.y, at.z);
+            SaveCars keep(at); Cmd(0x06C9).I(h).Run(); Cmd(0x00A1).I(h).F(at.x).F(at.y).F(at.z - 1.f).Run(); // o jogo soma 1 metro
+            fetch_.Reset(); lost.Reset(); Cmd(0x0687).I(h).Run();
+        }
         // Parceiro no banco do passageiro, com a policia atras
         const bool ace = perks.cfg.on && callD.who == 0 && !swap_.Active(); // a Denise atira melhor
         uint8_t* cop = together && it.seat >= 0 && stars ? CopNear(Pos(car), ace ? 75.f : 50.f) : nullptr;
         if (cop && (!npcGun || now - npcGunAt > 1500)) { if (!npcGun) Log("t=%u parceiro atirando da janela", now); if (!npcGun && ace) Cmd(0x02E2).I(h).I(95).Run();
             npcGun = true; npcGunAt = now; DriveBy(h, PedRef(cop), it.seat, ace ? 90.f : 60.f, ace ? 100 : 70); }
         else if (npcGun && !cop && (!together || !stars || now - npcGunAt > 4000)) { npcGun = false; Cmd(0x0687).I(h).Run(); if (ace) Cmd(0x02E2).I(h).I(70).Run(); }
+    }
+    // A pe com a namorada e o CJ ao volante: segurar o botao de entrar leva ao banco livre
+    uint8_t* his = c && swap_.Active() ? CarOf(c) : nullptr; int type = his ? Mem<int>((uintptr_t)his + 0x594) : -1, seat = -1; rideCan = false;
+    if (his && playing && !me.car && OnFeet(ped) && PlaceOf(c).seat < 0 && (type == 0 || type == 1 || type == 2 || type == 9) && !fire.Active() && !Burning(his) && !Wrecked(his) && Dist(Pos(his), Pos(ped)) < 12.f) {
+        for (int i = Mem<uint8_t>((uintptr_t)his + 0x488) - 1; i >= 0; i--) if (i < 8 && !Mem<uint8_t*>((uintptr_t)his + 0x464 + i * 4)) seat = i;
+        rideCan = seat >= 0;
+    }
+    if (rideAsk) {
+        rideAsk = false; if (love.on) HandsStop("entrou no carro");
+        if (rideCan) { cjStays = true; Cmd(0x06C9).I(h).Run(); Cmd(0x05CA).I(PedRef(ped)).I(VehicleRef(his)).I(10000).I(seat).Run(); Log("t=%u entra no passageiro, banco %d", now, seat); }
     }
     // Jogador no banco do passageiro: o mesmo comando que as missoes usam para o CJ atirar da janela
     int me_ = PedRef(ped), smg = Mem<int>((uintptr_t)ped + 0x5A0 + 4 * 0x1C); bool seated = playing && me.car && me.seat >= 0 && !fire.Active();
@@ -672,14 +770,17 @@ static bool NearSave(const Vec& p) {
     }
     return false;
 }
-static bool Busy() { return pilot.mode != PI_NONE || npcGun || fetch_.on || fire.Active(); } // dirigindo, atirando ou fugindo do fogo: fora do grupo por enquanto
-static void ForgetSwap() { swap_.Reset(); otherHeat.Reset(); for (Heat& h : girlHeat) h.Reset(); cjPed = -1; needBuild = false; faded = false; GlideStop(); ForgetEscort(); fire.Reset(); fireRef = -1; aiDroveAt = 0; }
+static float MetersPerSecond(uint8_t* c) { const float* v = (const float*)(c + 0x44); return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * 50.f; } // m/s
+#include "romance.h"
+static bool Busy() { return love.on || InScene() || pilot.mode != PI_NONE || npcGun || fetch_.on || stay.st || off.on || handsWant || fire.Active(); } // dirigindo, atirando ou fugindo do fogo: fora do grupo por enquanto
+static uint32_t swapAsk; // pedido de troca esperando os dois se firmarem no chao ou no banco
+static void ForgetSwap() { swapAsk = 0; keptRef = -1; swap_.Reset(); otherHeat.Reset(); for (Heat& h : girlHeat) h.Reset(); cjPed = -1; needBuild = cjStays = rideCan = rideAsk = false; faded = false; GlideStop(); ForgetEscort(); fire.Reset(); fireRef = -1; aiDroveAt = 0; ForgetLove(); }
 static void TickSwap(uint32_t now, uint8_t* ped, bool playing, bool mission, int stars) {
     if (!swap_.cfg.on) return;
     SwapInput in = {}; bool active = swap_.Active(); uint8_t* o = PedOf(active ? cjPed : denise);
-    in.ms = now; in.key = swapKey.hit && !gliding; swapKey.hit = false;
+    in.ms = now; if (swapKey.hit && !glide.on) swapAsk = now ? now : 1; swapKey.hit = false;
     in.playing = playing; in.mission = mission; in.date = (Mem<int>(SCRIPT + 390 * 4) & 0x22) != 0; in.outside = Mem<int>(0xB72914) == 0;
-    in.savePoint = active && !CarOf(ped) && NearSave(Pos(ped)); in.quick = glide.on || stars || CarOf(ped) || (o && CarOf(o)); in.bond = AnyBond() ? bonds[callD.who].s.value : 100.f;
+    in.savePoint = active && !CarOf(ped) && NearSave(Pos(ped)); in.quick = glide.cfg.on || stars || CarOf(ped) || (o && CarOf(o)); in.bond = AnyBond() ? bonds[callD.who].s.value : 100.f;
     in.with = callD.st == Call::WITH; in.ok = Settled(ped); in.vehicle = BadVehicle(ped) || (o && BadVehicle(o)); in.ready = true;
     in.exists = o && Mem<uint16_t>((uintptr_t)o + 0x22) == (active ? 0 : Model());
     if (in.exists) {
@@ -687,9 +788,11 @@ static void TickSwap(uint32_t now, uint8_t* ped, bool playing, bool mission, int
         in.dead = hp <= 0.f || st == 54 || st == 55; in.low = hp < 60.f; in.otherOk = Settled(o); in.dist = Dist(Pos(o), Pos(ped));
         if (active) LogDamage(now, o, ped, in.dist, "CJ", cjPed);
     }
+    if (swapAsk && ((in.ok && (active || in.otherOk)) || in.vehicle || !in.exists || !playing || now - swapAsk >= 3000)) { in.key = true; swapAsk = 0; } // um degrau ou pulo nao recusa a troca
     SwapOut r = swap_.Step(in);
     if (!r.act && !r.msg && swap_.quick && (swap_.st == Swap::GOING || swap_.st == Swap::BACK)) r = swap_.Step(in); // sem tela preta, troca na hora
-    bool move = glide.on && (r.act == SW_DENISE || r.act == SW_CJ); if (move) GlideMark();
+    bool move = glide.cfg.on && (r.act == SW_DENISE || r.act == SW_CJ); if (move) { GlideMark(); glideNear = o && !CarOf(ped) && !CarOf(o) && Glide::Near(in.dist); }
+    if (r.msg == SM_CJ_DOWN) Log("t=%u CJ: %s", now, !o ? "sumiu do jogo" : in.exists ? "caiu" : "outro pedestre no lugar");
     if ((r.act && r.act != SW_JOIN) || r.msg) Log("t=%u troca: estado %d, acao %d, aviso %d, dist %.0f, vinculo %.0f", now, swap_.st, r.act, r.msg, in.dist, in.bond);
     switch (r.act) {
     case SW_FADE:   Fade(false); break;
@@ -698,7 +801,9 @@ static void TickSwap(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     case SW_CJ:         ToCj(ped, now, true, true); Fade(true); break;
     case SW_HERE:       ToCj(ped, now, false, true); Fade(true); break;
     case SW_HERE_ALONE: ToCj(ped, now, false, false); if (r.msg == SM_DIED) callD.hurt[callD.who] = callD.cfg.hurtHours * 60; if (!mission) Fade(true); break;
-    case SW_JOIN:       if (in.dist < 45.f && !Busy()) Join(cjPed); break;
+    case SW_JOIN: { // no grupo, ele sairia do carro para ir atras dela
+        uint8_t* his = PedOf(cjPed); his = his ? CarOf(his) : nullptr; if (!his || his == CarOf(ped)) cjStays = false;
+        if (in.dist < 45.f && !Busy() && !cjStays) Join(cjPed); break; }
     default: break;
     }
     if (move && r.msg != SM_NOT_NOW) GlideStart(ped);
@@ -707,11 +812,11 @@ static void TickSwap(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     char b[200]; const char* k = swapKey.Label(UsingPad());
     switch (r.msg) {
     case SM_IS_DENISE:
-        if (PlaceOf(ped).seat >= 0) snprintf(b, sizeof b, "Voce esta com a ~g~%s~w~ e o CJ dirige. Aperte o botao de tiro para atirar da janela. ~y~%s~w~ volta para ele.", Name(), k);
-        else snprintf(b, sizeof b, "Voce esta com a ~g~%s~w~. O CJ vai com voce. Aperte ~y~%s~w~ para voltar para ele.", Name(), k);
+        if (o && CarOf(ped) && PlaceOf(ped).seat >= 0 && PedOf(cjPed) && CarOf(PedOf(cjPed)) == CarOf(ped)) snprintf(b, sizeof b, "O CJ dirige e voce atira da janela. ~y~%s~w~ volta para ele.", k);
+        else snprintf(b, sizeof b, "Voce e a ~g~%s~w~. ~y~%s~w~ volta para o CJ.", Name(), k);
         break;
-    case SM_IS_CJ:      if (PlaceOf(ped).seat >= 0) snprintf(b, sizeof b, "Voce voltou para o ~g~CJ~w~. A %s dirige.", Name()); else snprintf(b, sizeof b, "Voce voltou para o ~g~CJ~w~."); break;
-    case SM_CALL_FIRST: snprintf(b, sizeof b, "Chame uma namorada primeiro, com ~y~%s~w~.", callKey.Label(UsingPad())); break;
+    case SM_IS_CJ:      return; // a camera ja mostrou
+    case SM_CALL_FIRST: snprintf(b, sizeof b, "Chame uma namorada primeiro, com ~y~%s~w~.", handsKey.Label(UsingPad())); break;
     case SM_LOW:        snprintf(b, sizeof b, "Para jogar com a %s o vinculo precisa ser %d. Agora: ~r~%d~w~.", Name(), swap_.cfg.minBond, (int)(in.bond + .5f)); break;
     case SM_VEHICLE:    snprintf(b, sizeof b, "Neste veiculo nao da para trocar."); break;
     case SM_FOOT:       snprintf(b, sizeof b, "Para trocar, os dois precisam estar no chao ou sentados no carro."); break;
@@ -726,7 +831,63 @@ static void TickSwap(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     Say(b);
 }
 
-static float MetersPerSecond(uint8_t* c) { const float* v = (const float*)(c + 0x44); return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * 50.f; } // m/s
+// Para onde ela se afasta: para longe do jogador, com caminho livre e chao na mesma altura. Sem lugar, espera onde esta
+static Vec AwayPoint(const Vec& me, const Vec& it, float heading) {
+    float a = Flat(me, it) > .3f ? std::atan2(it.y - me.y, it.x - me.x) : heading - 1.5707963f;
+    for (float far_ : {9.f, 6.f}) for (float turn : {0.f, .6f, -.6f, 1.2f, -1.2f, 1.8f, -1.8f}) {
+        float x = std::cos(a + turn), y = std::sin(a + turn), z = it.z; bool ok = true;
+        for (float d = 1.5f; ok && d <= far_; d += 1.5f) {
+            Cmd g(0x02CE); g.F(it.x + x * d).F(it.y + y * d).F(z + .5f).Out(0).Run(); float ground = g.Get<float>(0) + 1.f;
+            ok = std::fabs(ground - z) < .6f; z = ground; // nem beirada, nem muro
+        }
+        Vec to = {it.x + x * far_, it.y + y * far_, z};
+        if (ok && FreeLine({it.x, it.y, it.z + .2f}, {to.x, to.y, to.z + .2f})) return to;
+    }
+    return it;
+}
+static void TickStay(uint32_t now, uint8_t* ped, bool playing, bool mission) {
+    static Vec goal; static float life; bool key = callKey.hit, call = false; callKey.hit = callHold = false;
+    if ((key || handsKey.hit) && (callD.st == Call::PHONE || callD.st == Call::COMING)) { char t[80]; snprintf(t, sizeof t, "A %s ja esta vindo.", Name()); handsKey.hit = false; Say(t); return; }
+    int h = Mate(); uint8_t* c = PedOf(h); StayInput in = {}; if (c) in.dist = Dist(Pos(CarOf(c) ? CarOf(c) : c), Pos(CarOf(ped) ? CarOf(ped) : ped));
+    if (handsKey.hit && !love.on && c && callD.st == Call::WITH) { // maos dadas so de perto; de longe, o mesmo botao chama
+        uint8_t* his = CarOf(c); int stars = Mem<int>((uintptr_t)FindPlayerWanted(-1) + 0x2C);
+        call = his ? his != CarOf(ped) : in.dist > 6.f || (stay.st && (stars || CarOf(ped) || !love.cfg.hands || (AnyBond() && bonds[callD.who].s.value < love.cfg.minHands)));
+        if (call) handsKey.hit = false;
+    }
+    in.ms = now; in.key = key; in.call = call; in.with = callD.st == Call::WITH && c && Life(c) > 0.f && !fire.Active(); in.can = playing && !mission && !glide.on;
+    if (c) { in.feet = OnFeet(c); in.inCar = CarOf(c) != nullptr; in.hurt = Life(c) < life - .5f; life = Life(c); in.toGoal = Flat(Pos(c), goal); }
+    StayOut o = stay.Step(in); const char* who = swap_.Active() ? "O CJ" : Name(); const char* the = swap_.Active() ? "" : "A "; char b[120];
+    switch (o.act) {
+    case ST_AWAY:
+        if (love.on || handsAt) HandsStop("ela vai esperar");
+        fetch_.Reset(); goal = in.dist > 10.f ? Pos(c) : AwayPoint(Pos(ped), Pos(c), Mem<float>((uintptr_t)ped + 0x558));
+        Cmd(0x06C9).I(h).Run(); // no grupo, ela voltaria a seguir
+        Cmd(0x05D3).I(h).F(goal.x).F(goal.y).F(goal.z).I(4).I(-1).Run(); break;
+    case ST_STAND: {
+        Cmd(0x05BA).I(h).I(600000).Run(); Vec me = Pos(ped), it = Pos(c);
+        Mem<float>((uintptr_t)c + 0x55C) = std::atan2(it.x - me.x, me.y - it.y); break; } // de frente para o jogador
+    case ST_COME:
+        cjStays = false; if (in.inCar) off.Ask(now);
+        else if (in.dist > 8.f) fetch_.Ask(now);
+        else { Cmd(0x0687).I(h).Run(); Join(h); }
+        break;
+    default: break;
+    }
+    if (o.act || o.msg) Log("t=%u esperar: estado %d, acao %d, aviso %d, dist %.1f, lugar %.0f,%.0f", now, stay.st, o.act, o.msg, in.dist, goal.x, goal.y);
+    switch (o.msg) {
+    case SY_NONE: return;
+    case SY_WAIT: snprintf(b, sizeof b, "%s%s vai esperar aqui.", the, who); break;
+    case SY_COME: snprintf(b, sizeof b, "%s%s esta vindo.", the, who); break;
+    case SY_HURT: snprintf(b, sizeof b, "%s%s foi ~r~atacad%s~w~ e esta voltando.", the, who, swap_.Active() ? "o" : "a"); break;
+    case SY_CAR:
+        if (CarOf(ped) == CarOf(c)) snprintf(b, sizeof b, "Dentro do carro nao da para afastar."); // so a pe
+        else snprintf(b, sizeof b, "%s%s ja espera no carro. ~y~%s~w~ chama.", the, who, handsKey.Label(UsingPad()));
+        break;
+    default:      snprintf(b, sizeof b, "Agora nao da."); break;
+    }
+    Say(b);
+}
+
 static void TickPerks(uint32_t now, uint8_t* ped, int girl, bool playing, int stars) {
     uint8_t* car = CarOf(ped); int type = car ? Mem<int>((uintptr_t)car + 0x594) : -1; PerkInput in = {};
     in.ms = now; in.girl = girl; in.stars = stars; in.playing = playing; in.inCar = car != nullptr; in.speed = car ? MetersPerSecond(car) : 0;
@@ -775,13 +936,13 @@ static void Tick() {
     }
     if (ped != lastPed) { heat.Reset(); ForgetGirls(); lastPed = ped; lastStep = 0; }
     uint32_t now = Mem<uint32_t>(0xB7CB84);
-    if (lastStep && now >= lastStep && now - lastStep < 250 && !swapKey.hit && !callKey.hit) return; // um atalho nao espera
+    if (lastStep && now >= lastStep && now - lastStep < 250 && !swapKey.hit && !callKey.hit && !callHold && !loveTwice && !rideAsk && !loveKey.hit && !handsKey.hit) return; // um atalho nao espera
     if (!lastStep) Log("jogo rodando, t=%u", now);
     static bool fixed; if (!fixed) { fixed = true; if (heat.cfg.fixFxs) FixFxsFuncs(); }
-    lastStep = now;
+    lastStep = now; HelpHeld(now);
 
     if (savedAsDenise) { savedAsDenise = false; Say("O jogo ~r~nao foi salvo~w~: salve com o CJ."); }
-    if (saveFailed) { saveFailed = false; SetHelpMessage("HeatSA: o Heat ~r~nao foi salvo~w~ neste save.", true, false, false); }
+    if (saveFailed) { saveFailed = false; Help("HeatSA: o Heat ~r~nao foi salvo~w~ neste save."); }
     Input in{}; Vec p = Pos(ped); uint8_t* car = CarOf(ped);
     in.ms = now; in.clockMin = Clock();
     in.stars = Mem<int>((uintptr_t)wanted + 0x2C);
@@ -804,12 +965,18 @@ static void Tick() {
     int first = callD.st == Call::WITH && (near_ >> callD.who & 1) ? callD.who : near_ ? __builtin_ctz(near_) : -1;
     in.partner = first < 0 ? 0 : swap_.Active() ? 7 : 1 + first;
     if (perks.cfg.on && first == 3) in.cool = perks.cfg.cool;
-    TickBond(now, in.playing ? near_ : 0, in.mission);
-    if (swap_.st == Swap::CJ) TickCall(now, ped, in.playing, in.mission, near_); else { callKey.hit = false; menu.Reset(); }
-    int was = swap_.Active(); TickSwap(now, ped, in.playing, in.mission, in.stars);
-    if ((callD.cfg.on || swap_.cfg.on) && !in.mission) TickEscort(now, ped, in.playing, in.stars);
+    bool busy = InScene(); if (busy) callKey.hit = callHold = swapKey.hit = false; // durante o beijo e o jantar, o resto espera
+    TickBond(now, in.playing ? near_ : 0, in.mission || busy);
+    if (callD.st == Call::OFF && swap_.st == Swap::CJ && handsKey.hit) { callKey.hit = true; handsKey.hit = false; } // sem ninguem junto, chamar abre a lista
+    if (busy) menu.Reset(); else if (swap_.st == Swap::CJ) TickCall(now, ped, in.playing, in.mission, near_); else menu.Reset();
+    int was = swap_.Active(); if (!busy) TickSwap(now, ped, in.playing, in.mission, in.stars);
+    KeepCar(ped, PedOf(swap_.Active() ? cjPed : denise)); company = swap_.Active() ? Shock::GIRL : callD.st == Call::WITH ? Shock::COMPANY : Shock::ALONE;
+    if (swap_.Active() != was) stay.Reset(); // quem esperava agora e o jogador
+    if (callD.cfg.on && !busy) TickStay(now, ped, in.playing, in.mission); else callKey.hit = callHold = false;
+    if ((callD.cfg.on || swap_.cfg.on) && !in.mission && !busy) TickEscort(now, ped, in.playing, in.stars);
     if (swap_.Active() != was) return; // o resto usa a posicao, a roupa e as armas de antes da troca
-    TickPerks(now, ped, first, in.playing && !in.mission, in.stars);
+    if (callD.cfg.on) TickLove(now, ped, in.playing, in.mission, in.stars); else loveKey.hit = handsKey.hit = loveTwice = false;
+    TickPerks(now, ped, first, in.playing && !in.mission && !busy, in.stars);
 
     End end; int before = heat.prevStars, top = heat.maxStars;
     Output o = heat.Step(in); end = o.end;
@@ -818,6 +985,7 @@ static void Tick() {
     if (o.ev == EV_PARTNER) snprintf(seen, sizeof seen, "Os tiras viram voce com %s. Juntos, voces sao reconhecidos mais rapido.", mate);
     switch (o.ev) { // sem acentos: a fonte do jogo usa outra tabela de caracteres
     case EV_ZONE:            Say("Zona quente em ~r~vermelho~w~ no mapa. Troque de roupa e de carro antes de voltar."); break;
+    case EV_ZONE_PAINTED:    Say("O carro esta ~g~limpo~w~, mas os tiras ainda lembram de ~r~voce~w~. Troque de roupa antes de voltar a zona em ~r~vermelho~w~."); break;
     case EV_CAR_MARKED:      Say(o.sawPartner ? seen : "Os tiras marcaram este ~r~carro~w~."); break;
     case EV_CAR_CLEAN:       Say("Pintura nova: este carro esta ~g~limpo~w~."); break;
     case EV_RECOGNISED_CAR:  Say("Os tiras reconheceram o seu ~r~carro~w~!"); break;
@@ -829,7 +997,8 @@ static void Tick() {
     static const char* ends[] = {"", "escapou", "preso ou morto", "era missao", "outro save"};
     if (!before && in.stars) Log("t=%u fuga comecou, estrelas=%d", now, in.stars);
     if (end) Log("t=%u fuga acabou: %s, maximo=%d", now, ends[end], top);
-    if (o.ev) Log("t=%u evento=%d estrelas=%d pos=%.0f,%.0f pistas=%d%d%d%d%d", now, o.ev, o.giveStars, p.x, p.y, heat.known[0], heat.known[1], heat.known[2], heat.known[3], heat.known[4]);
+    if (o.ev) Log("t=%u evento=%d estrelas=%d pos=%.0f,%.0f icones=%d%d%d%d%d guardadas=%d%d%d%d%d", now, o.ev, o.giveStars, p.x, p.y, heat.known[0], heat.known[1], heat.known[2], heat.known[3], heat.known[4],
+        heat.k[0].on, heat.k[1].on, heat.k[2].on, heat.FindCar(in.carRef) != nullptr, heat.mate.on); // icones somem fora da zona; guardadas: o que a policia ainda lembra
     if (o.giveStars) SetWantedNoDrop(wanted, o.giveStars);
 }
 
@@ -1052,8 +1221,23 @@ static bool __cdecl OnLoad(bool* a) {
     return ok;
 }
 static uintptr_t prevGame, prevHud; static uint8_t* overlay;
-static void __cdecl OnGame() { ((void (__cdecl*)())prevGame)(); if (callD.cfg.on || swap_.cfg.on) PollKey(); Tick(); GlideFrame(); }
-static void __cdecl OnHud()  { dotReady = false; ((void (__cdecl*)())prevHud)(); if (dotReady) DrawDot(); DrawBar(); DrawIcons(); DrawMenu(); }
+static void CameraFrame() { // depois que o jogo ja posicionou a camera deste quadro
+    if (!glide.on && !shot.on) return;
+    uint8_t* ped = FindPlayerPed(-1); if (!ped || Life(ped) <= 0.f || Mem<uint8_t>(0xB5F851)) { GlideStop(); shot.Reset(); return; }
+    Pose live = CameraNow(), p; float speed = 1; uint32_t t = RealMs();
+    if (glide.on) {
+        if (glide.Step(t, live, p, speed)) ShowFrom(p);
+        GameSpeed(speed);
+    } else if (shot.Step(t, live, p)) ShowFrom(p);
+}
+static void DrawFlash() { // clarao quente no meio da troca, somado a imagem
+    if (!glide.on || glide.glow <= .01f) return;
+    Drawing d; Drawing::Set(11, 2); float r[4] = {0, (float)Mem<int>(0xC17048), (float)Mem<int>(0xC17044), 0}; uint8_t c[4] = {255, 196, 150, (uint8_t)(255 * (glide.glow > 1 ? 1 : glide.glow))}; DrawRect(r, c);
+}
+static uintptr_t prevPads; // logo depois de o jogo ler o controle e antes de usar: so aqui da para esconder um botao dele
+static void __cdecl OnPads() { ((void (__cdecl*)())prevPads)(); if (callD.cfg.on || swap_.cfg.on) PollKey(); }
+static void __cdecl OnGame() { ((void (__cdecl*)())prevGame)(); if (!prevPads && (callD.cfg.on || swap_.cfg.on)) PollKey(); Tick(); LoveFrame(); CameraFrame(); }
+static void __cdecl OnHud()  { dotReady = false; DrawFlash(); ((void (__cdecl*)())prevHud)(); if (dotReady) DrawDot(); DrawBar(); DrawIcons(); DrawMenu(); }
 // Desvia a propria funcao dos territorios de gangue: a mancha sai por cima deles e
 // por baixo da rota do GPS Redux, no radar e no mapa do menu.
 static void __cdecl OnGangOverlay(int menu) { ((void (__cdecl*)(int))overlay)(menu); DrawZones((menu & 0xFF) != 0); if (PlaceDot()) { if (menu & 0xFF) DrawDot(); else dotReady = true; } } // no radar, a bolinha sai depois da moldura
@@ -1071,6 +1255,7 @@ static __attribute__((noinline)) void Install() {
     if (!HookOverlay()) return; // sem a mancha nao vale ligar o resto
     prevHud  = Chain(0x53E4FF, (void*)OnHud,  "barra");
     prevGame = Chain(0x53E981, (void*)OnGame, "logica");
+    prevPads = Chain(0x53BEE6, (void*)OnPads, "controle");
     prevLoad = Chain(0x53C70B, (void*)OnLoad, "carregar save");
     if (prevLoad) prevSave = Chain(0x619081, (void*)OnSave, "salvar");
     if (!prevGame || !prevSave || !callD.cfg.on) swap_.cfg.on = 0; // sem o bloqueio do save, nada de troca
@@ -1122,12 +1307,17 @@ static void LoadConfig() {
     b.fromGame = F("Denise", "VinculoPeloNamoro", b.fromGame, 0.f); b.perMinute = F("Denise", "PontosPorMinuto", b.perMinute, 0.f); b.goodDate = F("Denise", "PontosEncontroBom", b.goodDate, 0.f);
     CallConfig& d = callD.cfg; d.on = I("Partes", "ChamarDenise", 1); d.minBond = I("Denise", "VinculoParaChamar", d.minBond);
     d.hurtHours = I("Denise", "HorasNoHospital", d.hurtHours); if (d.hurtHours < 0) d.hurtHours = 0;
-    LoadKey(callKey, "TeclaChamar", "BotaoChamar", "BotaoChamar2"); LoadKey(swapKey, "TeclaTrocar", "BotaoTrocar", "BotaoTrocar2");
+    LoadKey(callKey, "TeclaChamar", "BotaoChamar", "BotaoChamar2"); LoadKey(swapKey, "TeclaTrocar", "BotaoTrocar", "BotaoTrocar2"); LoadKey(loveKey, "TeclaCarinho", "BotaoCarinho", "BotaoCarinho2"); LoadKey(handsKey, "TeclaMaos", "BotaoMaos", "BotaoMaos2");
     PerkConfig& pk = perks.cfg; pk.on = I("Partes", "Beneficios", 1); pk.cool = I("Beneficios", "BarbaraVezes", pk.cool); pk.ammoHours = I("Beneficios", "HelenaHoras", pk.ammoHours);
     pk.moneyMinutes = I("Beneficios", "MillieMinutos", pk.moneyMinutes); if (pk.moneyMinutes < 1) pk.moneyMinutes = 1; pk.heal = F("Beneficios", "KatieVidaPorSegundo", pk.heal, 0.f);
     swap_.cfg.on = I("Partes", "ControlarDenise", 1); swap_.cfg.maxDist = F("Denise", "DistanciaParaTrocar", swap_.cfg.maxDist, 20.f); if (swap_.cfg.maxDist > 250.f) swap_.cfg.maxDist = 250.f;
     if (callD.cfg.leaveDist < swap_.cfg.maxDist + 30.f) callD.cfg.leaveDist = swap_.cfg.maxDist + 30.f; // ela nao vai embora enquanto ainda da para trocar
-    glide.on = I("Denise", "TrocaComCamera", 1); glide.slow = I("Denise", "CameraLenta", 45) / 100.f; if (glide.slow < .1f) glide.slow = .1f; if (glide.slow > 1.f) glide.slow = 1.f; swap_.cfg.minBond = I("Denise", "VinculoParaControlar", swap_.cfg.minBond);
+    GlideConfig& gl = glide.cfg; gl.on = I("Denise", "TrocaComCamera", 1); gl.slow = I("Denise", "CameraLenta", 45) / 100.f; if (gl.slow < .1f) gl.slow = .1f; if (gl.slow > 1.f) gl.slow = 1.f;
+    gl.time = I("Denise", "DuracaoDaCamera", 100) / 100.f; if (gl.time < .3f) gl.time = .3f; if (gl.time > 4.f) gl.time = 4.f; gl.flash = I("Denise", "ClaraoDaTroca", 60) / 100.f; if (gl.flash < 0) gl.flash = 0; if (gl.flash > 1) gl.flash = 1;
+    LoveConfig& lv = love.cfg; lv.hands = I("Partes", "MaosDadas", 1); lv.kiss = I("Partes", "Beijo", 1); lv.dinner = I("Partes", "Jantar", 1);
+    lv.minHands = I("Romance", "VinculoMaosDadas", lv.minHands); lv.minKiss = I("Romance", "VinculoBeijo", lv.minKiss); lv.minDinner = I("Romance", "VinculoJantar", lv.minDinner);
+    lv.price = I("Romance", "PrecoDoJantar", lv.price); if (lv.price < 0) lv.price = 0; lv.perMinute = F("Romance", "PontosMaosPorMinuto", lv.perMinute, 0.f); lv.kissPoints = F("Romance", "PontosBeijo", lv.kissPoints, 0.f); lv.dinnerPoints = F("Romance", "PontosJantar", lv.dinnerPoints, 0.f);
+    swap_.cfg.minBond = I("Denise", "VinculoParaControlar", swap_.cfg.minBond);
     b.warnDays = I("Denise", "DiasParaAviso", b.warnDays); if (b.warnDays < 1) b.warnDays = 1;
     b.dropDays = I("Denise", "DiasParaQueda", b.dropDays); if (b.dropDays <= b.warnDays) b.dropDays = b.warnDays + 1;
     b.dropPerDay = F("Denise", "QuedaPorDia", b.dropPerDay, 0.f); for (Bond& i : bonds) i.cfg = b;
@@ -1146,14 +1336,14 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     char* bar = strrchr(p, '\\'); if (bar) snprintf(modDir, MAX_PATH, "%.*s", (int)(bar - p), p);
     char last[MAX_PATH + 16]; snprintf(last, sizeof last, "%s.anterior.log", p); // guarda o registro da vez passada
     MoveFileExA(logPath, last, MOVEFILE_REPLACE_EXISTING);
-    Log("HeatSA v1.0");
+    Log("HeatSA v1.1.10");
     if (GetModuleHandleA(nullptr) != (HMODULE)0x400000 || (Mem<uint32_t>(0x82457C) != 0x94BF && Mem<uint32_t>(0x8245BC) != 0x94BF)) {
         Log("ERRO: este mod precisa do GTA SA 1.0 US"); return TRUE;
     }
     heat.Reset(); ForgetGirls(); LoadConfig();
     OpenFile_ = reinterpret_cast<decltype(OpenFile_)>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleA("kernel32.dll"), "CreateFileA")));
     if (!OpenFile_) { Log("ERRO: CreateFileA"); heat.cfg.save = 0; }
-    Log("partes: zona=%d carro=%d personagem=%d cumplice=%d vinculo=%d chamar=%d controlar=%d", heat.cfg.useZone, heat.cfg.useCar, heat.cfg.useLook, heat.cfg.usePartner, AnyBond(), callD.cfg.on, swap_.cfg.on);
+    Log("partes: zona=%d carro=%d personagem=%d cumplice=%d vinculo=%d chamar=%d controlar=%d maos=%d beijo=%d jantar=%d", heat.cfg.useZone, heat.cfg.useCar, heat.cfg.useLook, heat.cfg.usePartner, AnyBond(), callD.cfg.on, swap_.cfg.on, love.cfg.hands, love.cfg.kiss, love.cfg.dinner);
     if (!heat.cfg.enabled) { Log("desligado no ini"); return TRUE; }
     Install();
     return TRUE;

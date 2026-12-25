@@ -43,7 +43,7 @@ struct Input {
     int partner;           // quem esta ao lado: 0 = ninguem, 1 + numero da namorada (Denise = 1), ou 7 = o CJ
     int cool = 1;          // quantas vezes mais rapido as zonas e pistas se apagam (a Barbara ajuda)
 };
-enum Event { EV_NONE, EV_ZONE, EV_CAR_MARKED, EV_CAR_CLEAN, EV_RECOGNISED_CAR, EV_RECOGNISED_LOOK, EV_LOOK_CLEAN, EV_PARTNER };
+enum Event { EV_NONE, EV_ZONE, EV_CAR_MARKED, EV_CAR_CLEAN, EV_RECOGNISED_CAR, EV_RECOGNISED_LOOK, EV_LOOK_CLEAN, EV_PARTNER, EV_ZONE_PAINTED };
 enum End { END_NONE, END_ESCAPED, END_CAUGHT, END_MISSION, END_RELOAD };
 struct Output { Event ev; int giveStars; End end; bool sawPartner; }; // sawPartner: acabaram de ver a Denise
 
@@ -67,7 +67,7 @@ struct Heat {
     bool known[ICONS], seen[ICONS]; // para os icones
     unsigned cleaned[ICONS];        // sobe quando o CJ se livra de uma pista que estava na tela
     float suspicion; int prevStars, maxStars, lastClock; float crimeX, crimeY;
-    uint32_t lastMs, lostAt, skipUntil; int lookHold; bool started, caught, missionChase;
+    uint32_t lastMs, lostAt, skipUntil, paintAt; int lookHold; bool started, caught, missionChase, painted; // painted: pintou o carro ha pouco
 
     void Reset() {
         for (auto& i : z) i = Zone();
@@ -76,7 +76,7 @@ struct Heat {
         mate = Clue();
         for (int i = 0; i < ICONS; i++) { known[i] = seen[i] = false; cleaned[i] = 0; }
         suspicion = 0; prevStars = maxStars = 0; lastClock = -1; crimeX = crimeY = 0;
-        lastMs = lostAt = skipUntil = 0; lookHold = 0; started = caught = missionChase = false;
+        lastMs = lostAt = skipUntil = paintAt = 0; painted = false; lookHold = 0; started = caught = missionChase = false;
     }
     static int Tier(int s) { return s <= 2 ? 0 : s <= 4 ? 1 : 2; }
     static bool Inside(const Zone& a, float x, float y) {
@@ -195,7 +195,7 @@ struct Heat {
 
         HotCar* h = FindCar(in.carRef);
         if (h && (h->model != in.carModel || h->c1 != in.c1 || h->c2 != in.c2)) {
-            h->on = false; h = nullptr; o.ev = EV_CAR_CLEAN; if (known[SEEN_CAR]) cleaned[SEEN_CAR]++;
+            h->on = false; h = nullptr; o.ev = EV_CAR_CLEAN; painted = true; paintAt = in.ms; if (known[SEEN_CAR]) cleaned[SEEN_CAR]++;
         }
         bool inZone = true, inCar = in.carRef >= 0, vis[CLUES], sees = in.copDist >= 0 && !in.blocked && !lookHold;
         for (int i = 0; i < CLUES; i++) {
@@ -226,7 +226,7 @@ struct Heat {
                 lostAt = in.ms;
                 if (missionChase) o.end = END_MISSION;
                 else if (caught || !in.playing) { ClearClues(); h = nullptr; o.end = END_CAUGHT; } // preso ou morto: ficha limpa
-                else { Escape(); if (cfg.useZone) o.ev = EV_ZONE; o.end = END_ESCAPED; }
+                else { Escape(); if (cfg.useZone) o.ev = painted && in.ms - paintAt < 15000 && (k[0].on || k[1].on || k[2].on) ? EV_ZONE_PAINTED : EV_ZONE; o.end = END_ESCAPED; }
                 missionChase = false;
             }
             // So reconhece por uma pista que o CJ ainda tenha. A zona acelera; fora dela, ver Weight
@@ -552,16 +552,208 @@ struct Perks {
     void GaveAmmo(uint32_t ms) { ammoUsed = true; ammoAt = ms; }
 };
 
-// Camera da troca: sai de onde esta e vai para tras do outro personagem
-struct GlideConfig { int on = 1; float slow = .45f; }; // slow: velocidade do jogo durante a passagem
-struct GlidePlan { float pos[3], look[3]; int ms; };    // ms do relogio do jogo, que anda mais devagar na camera lenta
-inline GlidePlan PlanGlide(const GlideConfig& c, const float* from, const float* at, const float* ahead, const float* speed, bool car) { // ahead: direcao de frente; speed em m/s
-    float dx = at[0] - from[0], dy = at[1] - from[1], dz = at[2] - from[2], d = std::sqrt(dx * dx + dy * dy + dz * dz);
-    float real = 450.f + 9.f * d; float top = d > 60.f ? 1200.f : 950.f; if (real > top) real = top;
-    GlidePlan p; p.ms = (int)(real * c.slow); float t = p.ms / 1000.f, back = car ? 7.f : 3.4f;
-    for (int i = 0; i < 3; i++) p.look[i] = at[i] + speed[i] * t; // no carro, a camera chega onde ele vai estar
-    p.pos[0] = p.look[0] - ahead[0] * back; p.pos[1] = p.look[1] - ahead[1] * back; p.pos[2] = p.look[2] + (car ? 2.3f : 1.1f);
-    p.look[2] += car ? .9f : .6f; return p;
+// Camera: uma pose e o lugar, para onde olha e o angulo de visao
+struct Pose { float pos[3], yaw, pitch, fov; };
+inline float Turn(float a) { const float pi = 3.14159265f; while (a > pi) a -= 2 * pi; while (a < -pi) a += 2 * pi; return a; }
+inline float Ease(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * t * (t * (t * 6 - 15) + 10); } // sai e chega com velocidade zero
+inline Pose PoseOf(const float* front, const float* pos, float fov) {
+    float z = front[2] < -1 ? -1 : front[2] > 1 ? 1 : front[2]; return {{pos[0], pos[1], pos[2]}, std::atan2(front[1], front[0]), std::asin(z), fov};
+}
+inline Pose LookFrom(float x, float y, float z, float tx, float ty, float tz, float fov) {
+    float dx = tx - x, dy = ty - y, dz = tz - z; return {{x, y, z}, std::atan2(dy, dx), std::atan2(dz, std::sqrt(dx * dx + dy * dy)), fov};
+}
+// side: 1 ou -1, o lado que o jogo usa como direita
+inline void Axes(const Pose& p, float side, float* right, float* front, float* up) {
+    float cy = std::cos(p.yaw), sy = std::sin(p.yaw), cp = std::cos(p.pitch), sp = std::sin(p.pitch);
+    front[0] = cy * cp; front[1] = sy * cp; front[2] = sp; up[0] = -cy * sp; up[1] = -sy * sp; up[2] = cp;
+    right[0] = side * sy; right[1] = -side * cy; right[2] = 0; // front x up
+}
+inline Pose Mix(const Pose& a, const Pose& b, float w) { // vira sempre pelo lado mais curto
+    Pose p; for (int i = 0; i < 3; i++) p.pos[i] = a.pos[i] + (b.pos[i] - a.pos[i]) * w;
+    p.yaw = Turn(a.yaw + Turn(b.yaw - a.yaw) * w); p.pitch = a.pitch + (b.pitch - a.pitch) * w; p.fov = a.fov + (b.fov - a.fov) * w; return p;
+}
+
+// Camera da troca: sai de onde estava e chega exatamente na camera normal do outro personagem, sem corte no fim.
+// O jogador ja controla o outro enquanto ela passa. O tempo e o real, e nao o do jogo, que anda mais devagar.
+// Referencia, medida quadro a quadro em videos do GTA VI: perto, uns 0,9 s, a camera continua olhando para o mesmo lado e
+// passa rapido para o outro com um clarao quente no meio; longe, ela sobe, olha de cima e desce no outro.
+struct GlideConfig { int on = 1; float slow = .45f, time = 1.f, flash = .6f; }; // slow: velocidade do jogo no comeco; time: multiplica a duracao; flash: forca do clarao
+struct Glide {
+    GlideConfig cfg; bool on; uint32_t at; int ms; float lift, dive, glow; Pose from; // dive: quanto olha para baixo no meio; glow: clarao neste quadro, 0 a 1
+    void Reset() { on = false; at = 0; ms = 0; lift = dive = glow = 0; }
+    static bool Near(float d) { return d <= 40.f; }
+    void Start(const Pose& f, const float* to, uint32_t t) {
+        float x = to[0] - f.pos[0], y = to[1] - f.pos[1], z = to[2] - f.pos[2], d = std::sqrt(x * x + y * y + z * z); bool near_ = Near(d);
+        float real = near_ ? 850.f + 6.f * d : 1250.f + 3.f * d; if (real > 1700.f) real = 1700.f;
+        ms = (int)(real * cfg.time); if (ms < 1) ms = 1;
+        lift = near_ ? .15f + .06f * d : .22f * d; dive = near_ ? 0 : .9f; if (lift > 30.f) lift = 30.f; // perto, so o bastante para nao atravessar ninguem
+        from = f; at = t; glow = 0; on = cfg.on != 0;
+    }
+    // live: a camera normal do jogo neste quadro. speed: velocidade que o jogo deve ter
+    bool Step(uint32_t t, const Pose& live, Pose& out, float& speed) {
+        speed = 1; glow = 0; if (!on) return false;
+        float k = (float)(t - at) / ms; if (k >= 1.f) { on = false; return false; }
+        float w = Ease(std::pow(k, .8f)), mid = 4 * w * (1 - w); out = Mix(from, live, w); out.pos[2] += lift * mid; out.pitch -= dive * mid; // arranca rapido e assenta devagar
+        float g = k < .42f ? k / .42f : (1 - k) / .58f; glow = cfg.flash * g * g * (3 - 2 * g);
+        speed = cfg.slow + (1 - cfg.slow) * Ease((k - .45f) / .55f); return true;
+    }
+};
+
+// Camera do beijo: como no GTA VI, continua sendo a camera do jogo, sem faixas pretas; so vai para o lado dos dois e gira devagar.
+struct Shot {
+    bool on; uint32_t at, out; float mid[3], ahead, side; // ahead: angulo para onde o jogador olha; side: 1 = direita dele
+    void Reset() { on = false; at = out = 0; }
+    void Start(const float* m, float a, float s, uint32_t t) { on = true; at = t; out = 0; for (int i = 0; i < 3; i++) mid[i] = m[i]; ahead = a; side = s; }
+    void Leave(uint32_t t) { if (on && !out) out = t ? t : 1; }
+    Pose At(float k) const { // k: 0 a 1 ao longo da cena
+        float a = ahead - side * (2.3f - .7f * k), r = 2.7f - .25f * k; // comeca por tras do ombro e termina quase de perfil
+        return LookFrom(mid[0] + std::cos(a) * r, mid[1] + std::sin(a) * r, mid[2] + .75f, mid[0], mid[1], mid[2] + .3f, 65.f);
+    }
+    bool Step(uint32_t t, const Pose& live, Pose& o) {
+        if (!on) return false;
+        float w = Ease((t - at) / 1000.f), k = (t - at) / 9000.f; if (out) { float q = (t - out) / 800.f; if (q >= 1) { on = false; return false; } w *= 1 - Ease(q); }
+        o = Mix(live, At(k > 1 ? 1 : k), w); return true;
+    }
+};
+
+// Carinho: um botao so, que depende de onde os dois estao. Perto da porta de um restaurante, jantar;
+// parados, beijo; andando, maos dadas. Quem mexe no jogo e o romance.h.
+struct LoveConfig {
+    int hands = 1, kiss = 1, dinner = 1, minHands = 35, minKiss = 50, minDinner = 25, price = 60;
+    float perMinute = 2.f, kissPoints = 2.f, dinnerPoints = 8.f; int kissEvery = 180000, dinnerEvery = 720000; // perMinute: soma com o normal de estar junto; every: ms ate valer pontos de novo
+};
+struct LoveInput {
+    uint32_t ms; bool key, twice, hold, with, playing, mission, date, outside, cj; // key: beijo ou jantar; twice: flores, danca ou conversa; hold: maos dadas; cj: o jogador e o CJ
+    int stars; bool feet, armed, hurt, sprint, clear; float dist, speed, bond; int door, money; // clear: nada entre os dois; door: restaurante perto, ou -1
+};
+enum LoveAct { LV_NONE, LV_TAKE, LV_LET, LV_KISS, LV_DINNER, LV_FUN };
+enum LoveMsg { LM_NONE, LM_TAKEN, LM_CALL, LM_NOT_NOW, LM_STARS, LM_FOOT, LM_FAR, LM_LOW, LM_MONEY, LM_ONLY_CJ, LM_OFF, LM_HINT, LM_DOOR };
+struct LoveOut { LoveAct act; LoveMsg msg; int need; };
+struct Love {
+    LoveConfig cfg; bool on, told, inFeet, inSprint, inWith; uint32_t feetAt, sprintAt, withAt, doorAt, kissAt, dinnerAt; int lastDoor; // on: de maos dadas
+    void Reset() { on = inFeet = inSprint = inWith = false; feetAt = sprintAt = withAt = doorAt = kissAt = dinnerAt = 0; lastDoor = -1; } // told continua: a explicacao aparece uma vez por jogo aberto
+    static bool Since(bool now, bool& was, uint32_t& at, uint32_t ms, uint32_t wait) { if (!now) { was = false; return false; } if (!was) { was = true; at = ms; } return ms - at >= wait; }
+    static int KissKind(float bond) { return bond < 50 ? 1 : bond < 75 ? 2 : 3; }
+    float KissPoints(uint32_t ms) { if (kissAt && ms - kissAt < (uint32_t)cfg.kissEvery) return 0; kissAt = ms ? ms : 1; return cfg.kissPoints; }
+    float DinnerPoints(uint32_t ms) { if (dinnerAt && ms - dinnerAt < (uint32_t)cfg.dinnerEvery) return 0; dinnerAt = ms ? ms : 1; return cfg.dinnerPoints; }
+    LoveMsg Blocked(const LoveInput& in) const {
+        if (!in.playing || in.mission || in.date) return LM_NOT_NOW;
+        if (!in.with) return LM_CALL;
+        if (in.stars) return LM_STARS;
+        if (!in.feet) return LM_FOOT;
+        return in.dist > 6.f || !in.clear ? LM_FAR : LM_NONE;
+    }
+    LoveOut Step(const LoveInput& in) {
+        bool any = cfg.hands || cfg.kiss || cfg.dinner; if (!any) return {LV_NONE, LM_NONE, 0};
+        bool noFeet = Since(!in.feet, inFeet, feetAt, in.ms, 1800), run = Since(in.sprint, inSprint, sprintAt, in.ms, 400), long_ = Since(in.with, inWith, withAt, in.ms, 25000);
+        if (on && (!in.with || !in.playing || in.mission || in.date || in.stars || in.armed || in.hurt || in.dist > 12.f || noFeet || run)) { on = false; return {LV_LET, LM_NONE, 0}; }
+        bool door = in.door >= 0 && cfg.dinner && in.outside;
+        if (in.hold && on) { on = false; return {LV_LET, LM_NONE, 0}; }
+        if (!in.key && !in.hold && !in.twice) {
+            if (Blocked(in)) return {LV_NONE, LM_NONE, 0};
+            if (door && in.cj && in.bond >= cfg.minDinner && in.money >= cfg.price && (in.door != lastDoor || in.ms - doorAt > 180000)) { lastDoor = in.door; doorAt = in.ms; return {LV_NONE, LM_DOOR, 0}; }
+            if (long_ && !told && in.bond >= cfg.minHands && (cfg.hands || cfg.kiss)) { told = true; return {LV_NONE, LM_HINT, 0}; }
+            return {LV_NONE, LM_NONE, 0};
+        }
+        if (LoveMsg m = Blocked(in)) return {LV_NONE, m, 0};
+        if (in.hold) {
+            if (!cfg.hands) return {LV_NONE, LM_OFF, 0};
+            if (in.bond < cfg.minHands) return {LV_NONE, LM_LOW, cfg.minHands};
+            on = true; return {LV_TAKE, LM_TAKEN, 0};
+        }
+        if (in.twice) {
+            if (!cfg.kiss) return {LV_NONE, LM_OFF, 0};
+            if (in.bond < cfg.minHands) return {LV_NONE, LM_LOW, cfg.minHands};
+            on = false; return {LV_FUN, LM_NONE, 0};
+        }
+        if (door) {
+            if (!in.cj) return {LV_NONE, LM_ONLY_CJ, 0};
+            if (in.bond < cfg.minDinner) return {LV_NONE, LM_LOW, cfg.minDinner};
+            if (in.money < cfg.price) return {LV_NONE, LM_MONEY, cfg.price};
+            on = false; return {LV_DINNER, LM_NONE, 0};
+        }
+        if (!cfg.kiss) return {LV_NONE, LM_OFF, 0};
+        if (in.bond < cfg.minKiss) return {LV_NONE, LM_LOW, cfg.minKiss};
+        on = false; return {LV_KISS, LM_NONE, 0};
+    }
+};
+
+// De maos dadas: o outro anda ao lado do jogador. O jogo so sabe "seguir", entao o ponto e o passo sao acertados a cada quadro.
+struct Walk {
+    enum Mode { NONE, WALK, STAND, FETCH };
+    Mode mode; float ahead, trim, pace, x, y; bool started, run; // ahead: direcao do jogador, suavizada; x, y: para onde ele vai; pace: velocidade do passo
+    void Reset() { mode = NONE; ahead = trim = 0; pace = 1; x = y = 0; started = run = false; }
+    // side: 1 = o outro fica a direita. head: angulo do jogador no jogo (0 = norte). Devolve true quando a ordem muda
+    bool Step(float dt, const float* me, float head, float speed, const float* it, float side, float gap) {
+        if (dt > .1f) dt = .1f;
+        if (!started) { started = true; ahead = head; } else ahead = Turn(ahead + Turn(head - ahead) * (1 - std::exp(-dt / .2f)));
+        float fx = -std::sin(ahead), fy = std::cos(ahead), sx = me[0] + fy * side * gap - fx * .15f, sy = me[1] - fx * side * gap - fy * .15f; // meio passo atras, como no GTA VI
+        float dx = sx - it[0], dy = sy - it[1], off = std::sqrt(dx * dx + dy * dy), back = dx * fx + dy * fy, far_ = std::sqrt((me[0] - it[0]) * (me[0] - it[0]) + (me[1] - it[1]) * (me[1] - it[1]));
+        bool still = speed < .4f; Mode was = mode;
+        if (mode == FETCH ? far_ > 2.f : far_ > 3.f) mode = FETCH; // alguem no caminho: em vez de andar em linha reta, ela desvia e alcanca
+        else if (still && off < (mode == STAND ? .9f : .35f)) mode = STAND;
+        else mode = WALK;
+        float lead = still ? 0 : 2.f; x = sx + fx * lead; y = sy + fy * lead;
+        run = !still && back > (run ? .8f : 1.6f);
+        if (mode == WALK && !still && !run) {
+            trim += back * dt * .4f; trim = trim > .3f ? .3f : trim < -.3f ? -.3f : trim;
+            pace = 1 + trim + back * .8f; pace = pace > 1.5f ? 1.5f : pace < .6f ? .6f : pace;
+        } else pace = 1;
+        return mode != was;
+    }
+};
+
+// Maos dadas: onde as duas maos se encontram. Tudo em relacao ao meio do casal; i = 0 jogador, 1 parceiro.
+// O ajuste de braco do jogo nao chega exatamente no ponto pedido, entao o erro medido volta no pedido seguinte.
+struct Clasp {
+    float at[3], fix[2][3], age, bend[2]; bool on; // bend: dobra do cotovelo, em graus
+    void Reset() { *this = Clasp(); }
+    // bone[i]: tamanho do braco e do antebraco
+    void Step(float dt, const float shoulder[2][3], const float hand[2][3], const float bone[2][2], float aim[2][3]) {
+        if (dt > .1f) dt = .1f;
+        float want[3] = {(shoulder[0][0] + shoulder[1][0]) / 2, (shoulder[0][1] + shoulder[1][1]) / 2, -9}, low[2];
+        for (int i = 0; i < 2; i++) { // o mais baixo que os dois bracos alcancam, quase esticados
+            float x = want[0] - shoulder[i][0], y = want[1] - shoulder[i][1], r = (bone[i][0] + bone[i][1]) * .97f, down = r * r - x * x - y * y, z = shoulder[i][2] - std::sqrt(down > .01f ? down : .01f);
+            low[i] = z; if (z > want[2]) want[2] = z;
+        }
+        if (!on) { Reset(); on = true; for (int k = 0; k < 3; k++) at[k] = want[k]; }
+        age += dt; float soft = 1 - std::exp(-dt * 5);
+        for (int k = 0; k < 3; k++) at[k] += (want[k] - at[k]) * soft;
+        float ux = shoulder[1][0] - shoulder[0][0], uy = shoulder[1][1] - shoulder[0][1], n = std::sqrt(ux * ux + uy * uy); if (n < .01f) n = .01f;
+        for (int i = 0; i < 2; i++) {
+            float palm = (i ? .02f : -.02f) / n, goal[3] = {at[0] + ux * palm, at[1] + uy * palm, low[i] > at[2] - .07f ? low[i] : at[2] - .07f}, len = 0; // cada pulso do seu lado; num desnivel, o de quem esta mais baixo fica um pouco abaixo
+            for (int k = 0; k < 3; k++) { if (age > .3f) fix[i][k] += (goal[k] - hand[i][k]) * soft; len += fix[i][k] * fix[i][k]; }
+            // A dobra sai direto da distancia ate o ombro: esticado, o ajuste do jogo nao dobra o braco e a mao passa do ponto
+            float far_ = 0, a = bone[i][0], b = bone[i][1]; for (int k = 0; k < 3; k++) far_ += (goal[k] - shoulder[i][k]) * (goal[k] - shoulder[i][k]);
+            far_ = std::sqrt(far_) + .04f; far_ *= far_; // com uma folga, para o braco nao parecer dobrado no plano
+            float c = (far_ - a * a - b * b) / (2 * a * b), turn = std::acos(c > 1 ? 1 : c < -1 ? -1 : c) * 57.29578f; turn = turn < 2 ? 2 : turn > 120 ? 120 : turn;
+            bend[i] = age <= dt ? turn : bend[i] + (turn - bend[i]) * (1 - std::exp(-dt * 10));
+            len = std::sqrt(len); for (int k = 0; k < 3; k++) { if (len > .12f) fix[i][k] *= .12f / len; aim[i][k] = goal[k] + fix[i][k]; }
+        }
+    }
+};
+
+// Restaurantes do jogo: a cena de encontro que combina com cada um e o lugar dela
+struct Food { const char *scene, *a, *b; int area; float x, y, z; }; // a, b: objetos trocados na cena
+static const Food FOOD[] = {
+    {"DATE1A", "GFPIZ1", "GFPIZ2", 5, 370.f, -125.f, 1001.52f}, {"DATE1A", "BURG_PA", "BURG_GA", 10, 367.891f, -67.591f, 1001.516f}, {"DATE2A", nullptr, nullptr, 9, 374.478f, -8.415f, 1002.86f},
+    {"DATE3A", nullptr, nullptr, 4, 449.41f, -86.72f, 1000.53f}, {"DATE4A", nullptr, nullptr, 5, 449.41f, -108.24f, 1000.528f}, {"DATE3A", nullptr, nullptr, 1, 678.028f, -452.9f, -24.444f},
+    {"DATE5A", nullptr, nullptr, 1, 445.381f, -14.147f, 1001.731f}, {"DATE5A", nullptr, nullptr, 6, 441.871f, -60.839f, 1000.675f}};
+enum { PIZZA, BURGER, CHICKEN, DINER1, DINER2, TRUCK, REST1, REST2 };
+struct Door { int food; float x, y, z; };
+static const Door DOOR[] = {
+    {DINER2, -206, 1062.21f, 18.83f}, {DINER2, -53.87f, 1189.17f, 18.41f}, {DINER2, 291.97f, -195.46f, .85f}, {DINER2, 2863.23f, -1439.44f, 10.01f}, {DINER2, -1700.01f, 1380.49f, 6.2f}, {DINER2, -2524.11f, 1216.16f, 36.45f}, {DINER2, 2368.06f, 1983.19f, 10},
+    {DINER1, -1941.72f, 2379.54f, 48.7f}, {DINER1, 386.92f, -1817.79f, 6.9f}, {DINER1, 1376.89f, 2327.79f, 9.82f}, {TRUCK, 681.58f, -473.42f, 15.59f}, {REST2, -857.94f, 1535.56f, 21.63f}, {REST2, -1887.43f, 749.59f, 44.47f},
+    {REST1, 419.19f, -1428.71f, 31.9f}, {REST1, -2463.06f, 132.29f, 34.2f}, {REST1, 2489.87f, 2065.15f, 9.85f}, {REST1, 1693.19f, 2209.13f, 10.02f},
+    {CHICKEN, 172.73f, 1176.68f, 13.77f}, {CHICKEN, -1213.71f, 1830.46f, 40.93f}, {CHICKEN, -2155.03f, -2460.28f, 29.85f}, {CHICKEN, 2419.95f, -1509.8f, 23.16f}, {CHICKEN, 2397.83f, -1898.65f, 12.71f}, {CHICKEN, 928.53f, -1352.77f, 12.43f},
+    {CHICKEN, -1815.84f, 618.68f, 34.3f}, {CHICKEN, -2671.53f, 258.34f, 3.65f}, {CHICKEN, 2638.58f, 1671.18f, 10.02f}, {CHICKEN, 2393.18f, 2041.66f, 9.85f}, {CHICKEN, 2838.43f, 2407.26f, 10.06f}, {CHICKEN, 2102.69f, 2228.76f, 10.06f},
+    {PIZZA, 1367.27f, 248.39f, 18.62f}, {PIZZA, 2333.43f, 75.05f, 25.73f}, {PIZZA, 203.33f, -202.53f, .6f}, {PIZZA, 2105.32f, -1806.49f, 12.69f}, {PIZZA, -1808.69f, 945.86f, 23.86f}, {PIZZA, -1721.13f, 1359.01f, 6.2f}, {PIZZA, 2638.58f, 1849.97f, 10.02f},
+    {PIZZA, 2756.01f, 2477.05f, 10.06f}, {PIZZA, 2351.89f, 2532.19f, 9.82f}, {PIZZA, 2083.49f, 2224.2f, 10.06f}, {BURGER, 811.98f, -1616.02f, 12.62f}, {BURGER, 1199.13f, -918.07f, 42.32f}, {BURGER, -1912.27f, 828.03f, 34.56f}, {BURGER, -2336.95f, -166.65f, 34.36f},
+    {BURGER, -2356.48f, 1008.01f, 49.9f}, {BURGER, 2366.74f, 2071.02f, 9.82f}, {BURGER, 2472.68f, 2033.88f, 9.82f}, {BURGER, 2169.86f, 2795.79f, 9.9f}, {BURGER, 1872.24f, 2072.07f, 9.82f}, {BURGER, 1158.43f, 2072.02f, 9.82f}};
+inline int DoorNear(float x, float y, float z, float range) {
+    int best = -1; float r = range * range;
+    for (int i = 0; i < (int)(sizeof DOOR / sizeof *DOOR); i++) { float a = DOOR[i].x - x, b = DOOR[i].y - y, c = DOOR[i].z - z, d = a * a + b * b + c * c; if (d < r) { r = d; best = i; } }
+    return best;
 }
 
 // O parceiro ao volante, com o jogador de passageiro. Regras do autor do mod: com estrelas ele foge;
@@ -596,14 +788,128 @@ inline float FleePush(float speed, float before, float ahead) { return speed > 3
 
 // Parceiro a pe longe demais para o grupo do jogo: vem correndo ate chegar perto
 struct Fetch {
-    bool on; uint32_t at;
-    void Reset() { on = false; at = 0; }
+    bool on, asked; uint32_t at, start; // asked: o jogador chamou; ela vem ate mais perto
+    void Reset() { on = asked = false; at = start = 0; }
+    void Ask(uint32_t ms) { on = asked = true; at = ms - 5000; start = ms; }
     enum Act { NONE, GO, NEAR_ };
     Act Step(uint32_t ms, bool can, float dist) {
         if (!can) { bool was = on; Reset(); return was ? NEAR_ : NONE; }
-        if (!on ? dist <= 40.f : dist > 15.f && ms - at < 5000) return NONE;
-        if (on && dist <= 15.f) { Reset(); return NEAR_; }
+        float stop = !asked ? 15.f : ms - start > 20000 ? 40.f : 8.f; // sem caminho ate aqui, o grupo cuida do resto
+        if (!on ? dist <= 40.f : dist > stop && ms - at < 5000) return NONE;
+        if (on && dist <= stop) { Reset(); return NEAR_; }
         on = true; at = ms; return GO;
+    }
+};
+
+// Vem correndo mas nao sai do lugar, ou passa tempo demais em outro piso: nao ha caminho em linha reta
+struct Lost {
+    bool on; uint32_t at, since; float x, y;
+    void Reset() { on = false; at = since = 0; x = y = 0; }
+    bool Step(uint32_t ms, bool coming, float dist, float px, float py, float pz, float goalZ) {
+        if (!coming || dist < 15.f) { Reset(); return false; }
+        if (!on) { on = true; since = at = ms; x = px; y = py; return false; }
+        if ((px - x) * (px - x) + (py - y) * (py - y) > 36.f) { at = ms; x = px; y = py; }
+        return ms - at >= 6000 || (ms - since >= 15000 && std::fabs(pz - goalZ) > 4.f);
+    }
+};
+
+// O R3 do jogo. A pe, olha para tras; num veiculo, comeca os bicos (taxi, ambulancia, bombeiros, vigilante...), e a missao desfaz a troca.
+// Num atalho ele nunca chega ao jogo. No veiculo, sozinho: um toque curto; com companhia: so segurando, de proposito; com a namorada: nunca.
+struct Shock {
+    enum Who { ALONE, COMPANY, GIRL };
+    uint32_t at, tapUntil, comboAt; bool down, combo;
+    void Reset() { *this = Shock(); }
+    // Devolve true quando o jogo deve receber o botao
+    bool Step(uint32_t ms, bool r3, bool arrow, bool inCar, Who who) {
+        if (r3) {
+            if (!down) { down = true; combo = false; at = ms; tapUntil = 0; }
+            if (arrow) { combo = true; comboAt = ms ? ms : 1; }
+            if (combo) return false;
+            return inCar ? who != GIRL && ms - at >= 1500 : ms - at >= 300;
+        }
+        if (down) { down = false; if (inCar && who == ALONE && !combo && ms - at < 400 && (!comboAt || ms - comboAt > 3000)) tapUntil = ms + 300; }
+        if (tapUntil && (int)(tapUntil - ms) > 0 && inCar && who == ALONE) return true;
+        tapUntil = 0; return false;
+    }
+};
+
+// Quem estava no mesmo carro desce junto. Ficar so vale quando a troca de personagem deixou cada um no seu lugar
+struct GetOff {
+    bool shared, on; uint32_t at, since; // shared: estavam no mesmo carro; on: a ordem de descer foi dada
+    void Reset() { shared = on = false; at = since = 0; }
+    enum Act { NONE, ORDER, OUT_, CANCEL };
+    void Ask(uint32_t ms) { on = true; at = ms - 4000; } // o jogador chamou
+    Act Step(uint32_t ms, bool playerIn, bool mateIn, bool together) {
+        if (!mateIn) { bool was = on; Reset(); return was ? OUT_ : NONE; }
+        if (together) { bool was = on; Reset(); shared = true; since = ms; return was ? CANCEL : NONE; }
+        if (!on && shared && !playerIn && ms - since >= 300) { on = true; at = ms - 4000; }
+        if (!on || ms - at < 4000) return NONE;
+        at = ms; return ORDER;
+    }
+};
+
+// Afastar e chamar: key manda ela se afastar e esperar (ou desfaz), call chama de volta
+struct StayInput { uint32_t ms; bool key, call, with, can, feet, inCar, hurt; float dist, toGoal; };
+enum StayAct { ST_NONE, ST_AWAY, ST_STAND, ST_COME };
+enum StayMsg { SY_NONE, SY_WAIT, SY_COME, SY_HURT, SY_CAR, SY_NOT_NOW };
+struct StayOut { StayAct act; StayMsg msg; };
+struct Stay {
+    enum State { FOLLOW, GOING, WAIT };
+    State st; uint32_t since;
+    void Reset() { st = FOLLOW; since = 0; }
+    StayOut Step(const StayInput& in) {
+        if (!in.with) { Reset(); return {ST_NONE, SY_NONE}; }
+        if (st != FOLLOW && in.inCar) Reset(); // alguem a pos num veiculo
+        if (in.key || in.call) {
+            if (!in.can) return {ST_NONE, SY_NOT_NOW};
+            if (in.call || st != FOLLOW) { Reset(); return {ST_COME, SY_COME}; }
+            if (in.inCar) return {ST_NONE, SY_CAR};
+            if (!in.feet) return {ST_NONE, SY_NOT_NOW};
+            st = GOING; since = in.ms; return {ST_AWAY, SY_WAIT};
+        }
+        if (st != FOLLOW && in.hurt) { Reset(); return {ST_COME, SY_HURT}; }
+        if (st == GOING && (in.toGoal < 1.2f || in.ms - since > 10000)) { st = WAIT; since = in.ms; return {ST_STAND, SY_NONE}; }
+        return {ST_NONE, SY_NONE};
+    }
+};
+// O toque curto e o segurado no mesmo botao. now: sem ninguem junto, o toque vale na hora
+struct Press {
+    bool down, used; uint32_t at;
+    enum Kind { NONE, SHORT, LONG_ };
+    Kind Step(uint32_t ms, bool is, bool now) {
+        bool was = down; down = is;
+        if (is && !was) { at = ms; used = now; return now ? SHORT : NONE; }
+        if (used) return NONE;
+        if (is && ms - at >= 3000) { used = true; return LONG_; }
+        return !is && was ? SHORT : NONE;
+    }
+};
+
+// Um toque ou dois. O primeiro so espera um instante para saber se vem o segundo
+struct Taps {
+    bool down, open; uint32_t at;
+    int Step(uint32_t ms, bool is) {
+        bool hit = is && !down; down = is;
+        if (hit && open && ms - at <= 350) { open = false; return 2; }
+        if (hit) { open = true; at = ms; return 0; }
+        if (open && ms - at > 350) { open = false; return 1; }
+        return 0;
+    }
+};
+// Segurar o botao de entrar no carro: banco do passageiro. O toque curto chega ao jogo ao soltar
+struct Ride {
+    bool down, used; uint32_t at, tapUntil;
+    enum Out { PASS, HIDE, SEAT, TAP }; // TAP: o jogo recebe o toque
+    Out Step(uint32_t ms, bool is, bool can) {
+        if (!can && !down) { tapUntil = 0; return PASS; }
+        if (is) {
+            tapUntil = 0; if (!down) { down = true; used = false; at = ms; }
+            if (!used && can && ms - at >= 450) { used = true; return SEAT; }
+            return HIDE;
+        }
+        if (down) { down = false; tapUntil = used ? 0 : ms + 100; }
+        if (tapUntil && (int)(tapUntil - ms) > 0) return TAP;
+        tapUntil = 0; return PASS;
     }
 };
 
@@ -642,7 +948,7 @@ enum { PAD_LT = 0x10000, PAD_RT = 0x20000 }; // gatilhos nao tem bit proprio no 
 inline int ParsePad(const char* s) {
     static const struct { const char* name; int bit; } names[] = {
         {"CIMA", 1}, {"BAIXO", 2}, {"ESQUERDA", 4}, {"DIREITA", 8}, {"START", 0x10}, {"BACK", 0x20}, {"L3", 0x40}, {"R3", 0x80},
-        {"LB", 0x100}, {"RB", 0x200}, {"A", 0x1000}, {"B", 0x2000}, {"X", 0x4000}, {"Y", 0x8000}, {"LT", PAD_LT}, {"RT", PAD_RT}, {"NAO", 0}};
+        {"LB", 0x100}, {"RB", 0x200}, {"L1", 0x100}, {"R1", 0x200}, {"L2", PAD_LT}, {"R2", PAD_RT}, {"SHARE", 0x20}, {"A", 0x1000}, {"B", 0x2000}, {"X", 0x4000}, {"Y", 0x8000}, {"LT", PAD_LT}, {"RT", PAD_RT}, {"NAO", 0}};
     int mask = 0;
     while (*s) {
         char w[12]; int n = 0;
