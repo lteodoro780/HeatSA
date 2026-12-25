@@ -1,0 +1,123 @@
+﻿HeatSA v1.0
+Mod para GTA San Andreas (PC, versão 1.0 US)
+Autor: theosx
+
+A polícia passa a lembrar de você: da sua roupa, do seu rosto, da sua arma,
+do seu carro e do lugar do crime. E as seis namoradas do CJ podem ser
+chamadas, controladas e levadas para a fuga.
+
+
+O QUE VOCÊ PRECISA
+- GTA San Andreas clássico de PC, executável 1.0 US. Em outra versão o mod
+  não liga. Não funciona na Definitive Edition, no celular nem em consoles.
+- Um ASI Loader.
+- Mod Loader.
+Não precisa de CLEO.
+
+
+COMO INSTALAR
+1. Feche o jogo e faça uma cópia dos seus saves
+   (Documentos\GTA San Andreas User Files).
+2. Copie a pasta "HeatSA", que está junto deste arquivo, para dentro da pasta
+   "modloader" do jogo. Deve ficar assim:
+       GTA San Andreas\modloader\HeatSA\HeatSA.asi
+       GTA San Andreas\modloader\HeatSA\HeatSA.ini
+3. Abra o jogo. O mod cria o arquivo HeatSA.log na mesma pasta.
+
+COMO DESINSTALAR
+Feche o jogo e apague a pasta modloader\HeatSA. O Heat e o vínculo ficam em
+arquivos .heat separados, dentro dessa pasta. Para guardar esse progresso,
+copie a subpasta "saves" antes de apagar.
+
+
+COMANDOS
+                              Teclado      Controle
+Chamar ou dispensar           J            R3 + seta esquerda
+                                           ou Back/Share + seta esquerda
+Trocar entre CJ e namorada    K            R3 + seta direita
+                                           ou Back/Share + seta direita
+
+Com R3 apertado, o analógico direito para o lado vale como a seta.
+
+Lista de quem chamar (abre se mais de uma puder vir):
+- Teclado: número da namorada. J fecha.
+- Controle: cima e baixo escolhem, direita ou A chama, esquerda fecha.
+
+Ao controlar a namorada no banco do carona, o botão de tiro atira da janela.
+
+
+COMO FUNCIONA O HEAT
+- Ao escapar da polícia, a área do crime vira uma zona vermelha no mapa:
+      1 a 2 estrelas    500 m de lado     6 horas do jogo
+      3 a 4 estrelas    800 m             24 horas
+      5 a 6 estrelas    1200 m            48 horas
+- Ícones embaixo das estrelas mostram o que a polícia sabe: rosto, roupa,
+  carro, arma e cúmplice.
+- A polícia só reconhece você se ainda houver alguma pista. Troque de roupa,
+  pinte ou troque de carro e guarde a arma.
+- Fora da zona, depende da fuga: com 1 ou 2 estrelas ninguém reconhece; com 3
+  ou 4, só de perto e mais devagar; com 5 ou 6, como dentro da zona.
+- Ser preso ou morrer apaga as pistas.
+- As missões não criam Heat, e ele fica pausado durante elas.
+- O Heat é guardado junto com cada save.
+
+
+AS NAMORADAS
+- Só aparecem as que já namoram o CJ no seu save.
+- Cada uma tem um vínculo de 0 a 100, separado do progresso original do jogo,
+  que o mod não altera. O vínculo sobe quando vocês passam tempo juntos e
+  depois de encontros bons. Cai se você sumir por mais de 3 dias do jogo.
+- Chamar pede vínculo 25. Controlar pede 50.
+- Quando você controla a namorada no carro, o CJ dirige: foge se houver
+  estrelas, vai ao ponto marcado no mapa ou passeia.
+- A troca funciona a até 150 metros.
+- Não dá para salvar enquanto você controla a namorada. Missões e encontros
+  devolvem o controle ao CJ.
+- Se ela for derrubada, fica 24 horas do jogo sem atender.
+
+O que cada uma faz quando está com você, fora de missão:
+  Denise     atira da janela do carro de mais longe e com melhor mira
+  Michelle   conserta o carro se você parar por 3 segundos, sem estrelas
+  Helena     traz munição para as suas armas, no máximo uma vez por dia do jogo
+  Barbara    faz as zonas e as pistas sumirem 2 vezes mais rápido
+  Katie      recupera sua vida aos poucos depois de 10 segundos de calma
+  Millie     dá de $100 a $500 a cada 5 minutos juntos
+
+
+CONFIGURAÇÃO
+Abra HeatSA.ini no Bloco de Notas. Dá para ligar e desligar cada parte, trocar
+teclas e botões e mudar tamanhos, tempos e distâncias. Feche e abra o jogo
+depois de mudar. A seção [Denise] vale para as seis namoradas.
+
+
+O QUE JÁ FOI TESTADO
+O mod foi testado em um só computador, em duas cópias do jogo: uma com o
+Essentials Pack da MixMods e outros mods, e outra só com o ASI Loader e o Mod
+Loader. Na segunda, foram testados a fuga, a zona, a chamada, a troca de
+personagem e o Heat guardado e carregado com o save, sem erros no registro.
+
+Visto funcionando no jogo: zonas, ícones, Heat guardado e carregado com o
+save, chamada das namoradas, troca a pé, no carro e na moto, CJ dirigindo
+na fuga, saída do carro em chamas e as ajudas da Helena e da Millie.
+
+Só testado em simulação: as ajudas da Denise, da Michelle, da Barbara e da
+Katie, e a volta automática para o CJ em missões e ao salvar.
+
+
+LIMITES CONHECIDOS
+- Os textos do mod no jogo estão só em português, sem acentos.
+- Save feito antes de instalar o mod carrega sem Heat.
+- Outro mod que altere as mesmas funções do jogo pode desligar o HeatSA
+  inteiro ou só uma parte. O motivo aparece no HeatSA.log.
+
+ACHOU UM ERRO?
+Envie o HeatSA.log (e o HeatSA.anterior.log, da vez anterior), a lista dos
+seus mods e o que você estava fazendo.
+
+
+CRÉDITOS E AVISOS
+O código, os ícones e os textos deste mod foram feitos com inteligência
+artificial (Claude, da Anthropic). As ideias, as decisões e os testes no jogo
+são de theosx, autor do mod.
+Este pacote não contém arquivos do jogo nem de outros mods.
+Projeto gratuito de fã, sem ligação com a Rockstar Games nem com a Take-Two.
