@@ -1,5 +1,10 @@
 #include <array>
 #include "logic.h"
+#include "texts.h"
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #define OK(x) do{ if(!(x)){printf("FALHOU linha %d: %s\n",__LINE__,#x);exit(1);} n++; }while(0)
@@ -245,6 +250,10 @@ int main(){
  OK(SwapConfig().maxDist==150.f);
  { OK(StickAsArrow(0x80,-30000)==4&&StickAsArrow(0x80,30000)==8&&StickAsArrow(0x80,9000)==0&&StickAsArrow(0,30000)==0);
    int16_t g[24]={}; OK(GameButtons(g)==0); g[19]=255; g[11]=255; OK(GameButtons(g)==0x88); g[11]=0; g[2]=-120; OK(GameButtons(g)==0x84); g[19]=0; g[13]=255; g[10]=255; OK(GameButtons(g)==0x24); }
+ for(float H:{720.f,1080.f,1440.f}){ Six x; float r,t,sz=14*H/448; x.Icons(H*16/9,H,sz,r,t); OK(r<H*16/9*.9828f-6*36.9f*H/1080&&r>H*1.3f&&t>0&&t+sz<H*.07f&&Short(1e9f)==32000&&Short(-5.f)==-5);
+   uint8_t on=1; x.showing=&on; for(float k:{1.f,.7f,1.5f}){ x.scale=k; float u=H/1080; x.Room(sz,H); on=1; x.Room(sz,H); x.Icons(H*16/9,H,sz,r,t);
+     float first=.0291f*H, star=first+24.4f*k*u, ammo=first+(24.4f+x.useGap)*k*u; OK(t>star&&t+sz<ammo&&r>H*16/9*.98f);
+     on=0; x.Room(sz,H); x.Icons(H*16/9,H,sz,r,t); ammo=first+(x.useStart*H-first)*k; OK(t>=first-.01f&&t+sz<ammo&&x.useGap==14.2f); x.Room(0,1); OK(x.useStart==x.start&&x.useGap==x.gap); } }
  for(int h:{100,176}){ float star=h<101?102.f:114.f, t=IconsTop(114,1.21f,h); OK(t>star+22&&t<star+26); }
  // beneficios
  { Perks p; p.told=63; p.Reset(); PerkInput q={}; q.playing=true;q.girl=-1;q.health=50;q.maxHealth=100;q.carHealth=-1;q.bond=50; uint32_t t=100000;
@@ -310,5 +319,23 @@ int main(){
  { // pintou longe da zona: os icones somem, mas roupa, rosto e arma continuam guardados e voltam na zona
    fresh(); in.carRef=5;in.carModel=439;in.c1=1;in.sig[2]=31;in.stars=3;in.carRef=-1;in.copDist=8;S();in.carRef=5;S();in.copDist=-1;in.x=1100;S();in.c1=2;in.stars=0;OK(S().ev==EV_ZONE_PAINTED);
    for(int i=0;i<ICONS;i++)OK(!h.known[i]); OK(h.k[0].on&&h.k[1].on&&h.k[2].on&&!h.FindCar(5)); in.x=0;S(); OK(h.known[CLOTHES]&&h.known[FACE]&&h.known[WEAPON]&&!h.known[SEEN_CAR]); }
+ { // com skin, cada mao fica do seu lado, mais longe da outra, e as duas a mesma distancia do meio
+   float s[2][3]={{-.2f,0,.4f},{.2f,0,.4f}},m[2][3]={{0,0,0},{0,0,0}},b[2][2]={{.17f,.2f},{.28f,.22f}},a0[2][3],a1[2][3]; Clasp p,q; p.Reset(); q.Reset(); p.Step(.03f,s,m,b,a0); q.Step(.03f,s,m,b,a1,.035f);
+   OK(std::fabs((a0[1][0]-a0[0][0])-.04f)<.001f); OK(std::fabs((a1[1][0]-a1[0][0])-.11f)<.001f); OK(std::fabs(a1[1][0]+a1[0][0])<.001f); }
+ { OK(ArmFits(.275f,.279f)&&ArmFits(.283f,.235f)&&ArmFits(.385f,.39f)&&ArmFits(.19f,.19f)); float z=0; for(float v:{0.f,.05f,.6f,9.f,z/z,1/z,-1.f}){OK(!ArmFits(v,.28f));OK(!ArmFits(.28f,v));} OK(!ArmFits(.45f,.45f));
+   ArmGuard a; a.Reset(); a.Pair(0,195); for(uint32_t t=1000;t<9000;t+=33)OK(!a.Step(t,1)); OK(!a.Step(9000,-1)&&!a.Step(9400,-1)&&!a.off); OK(!a.Step(9450,1)); // um quadro ruim nao desliga
+   int k=0,f=0; for(uint32_t t=10000;t<12000;t+=33)if(a.Step(t,-1)){k++;f=t;} OK(k==1&&a.off&&f>=10500&&f<10600); a.Pair(0,195); OK(a.off); a.Pair(290,195); OK(!a.off);
+   k=0; for(uint32_t t=20000;t<26000;t+=33)if(a.Step(t,0)){k++;f=t;} OK(k==1&&f>=23000&&f<23100); }
+ { // textos: mesmos campos na mesma ordem, mesmas cores fechadas, sem acento, sem chave repetida, e todo T("...") do codigo existe na tabela
+   auto fields=[](const char* s){std::string f;for(;*s;s++)if(*s=='%'){f+=s[1];s++;}return f;}; auto tags=[](const char* s){std::string f;for(;*s;s++)if(*s=='~'){f+=s[1];s+=2;}return f;};
+   int rows=0; for(auto&t:TEXTS){ rows++; for(int l=0;l<LANGS;l++){ OK(t[l]); OK(fields(t[l])==fields(t[0])); std::string a=tags(t[l]),b=tags(t[0]); std::sort(a.begin(),a.end()); std::sort(b.begin(),b.end()); OK(a==b);
+       OK(strlen(t[l])<=strlen(t[0])+20&&strlen(t[l])<170); for(const char* p=t[l];*p;p++)OK((unsigned char)*p<127); }
+     int same=0; for(auto&u:TEXTS)same+=!strcmp(u[0],t[0]); OK(same==1); for(int l=0;l<LANGS;l++){lang=l; OK(T(t[0])==t[l]);} lang=LANG_PT; OK(T(t[0])==t[0]); }
+   std::string all; for(const char* f:{"HeatSA.cpp","romance.h"}){std::ifstream i(f);OK(i.good());std::stringstream ss;ss<<i.rdbuf();all+=ss.str();}
+   int uses=0; for(size_t p=0;(p=all.find("T(\"",p))!=std::string::npos;p+=3){ if(p&&(isalnum(all[p-1])||all[p-1]=='_'))continue; std::string k=all.substr(p+3,all.find('"',p+3)-p-3); bool in_=false; for(auto&t:TEXTS)in_|=k==t[0]; if(!in_)printf("sem traducao: %s\n",k.c_str()); OK(in_); uses++; }
+   OK(uses>60); lang=LANG_ES; OK(!strcmp(PadName("R3+LEFT"),"R3+IZQUIERDA")); lang=LANG_EN; OK(!strcmp(PadName("R3+ARRIBA"),"R3+UP")); for(float v:{0.f,30.f,60.f,90.f})OK(strcmp(T(Bond::Level(v)),Bond::Level(v))); OK(!strcmp(T("xyz"),"xyz"));
+   OK(!strcmp(PadName("R3+BAIXO"),"R3+DOWN")); OK(!strcmp(PadName("r3 + left"),"R3+LEFT")); OK(!strcmp(PadName("SHARE+CIMA"),"SHARE+UP")); OK(!strcmp(PadName(""),"")); OK(strlen(PadName("ESQUERDA+ESQUERDA+ESQUERDA+ESQUERDA+ESQUERDA+DIR"))<64);
+   lang=LANG_PT; OK(!strcmp(PadName("R3+DOWN"),"R3+BAIXO")); OK(ParsePad("R3+DOWN")==ParsePad("R3+BAIXO")&&ParsePad("R3+LEFT")==0x84&&ParsePad("NO")==0&&ParsePad("up+right")==9);
+   OK(ParseLang("PT",9)==LANG_PT&&ParseLang("en",0x16)==LANG_EN&&ParseLang("es",0x16)==LANG_ES&&ParseLang("AUTO",0x16)==LANG_PT&&ParseLang("AUTO",0x0A)==LANG_ES&&ParseLang("AUTO",9)==LANG_EN&&ParseLang("",0x19)==LANG_EN); }
  printf("%d verificacoes ok\n",n);
 }

@@ -1,4 +1,4 @@
-﻿HeatSA v1.1
+﻿HeatSA v1.1.15
 Mod para GTA San Andreas (PC, versão 1.0 US)
 Autor: theosx
 
@@ -7,6 +7,16 @@ do seu carro e do lugar do crime. E as seis namoradas do CJ podem ser
 chamadas, controladas e levadas para a fuga. Na v1.1, elas também beijam,
 andam de mãos dadas, dançam, conversam, recebem flores e jantam com o CJ.
 
+
+NOVIDADES DA v1.1.15
+- Textos do mod no jogo em português, inglês e espanhol.
+- Se você joga com uma skin que troca o modelo do CJ, ela volta depois da
+  troca de personagem. Antes, o CJ original aparecia no lugar.
+- Funciona com o SixHUD: os ícones ficam embaixo das estrelas dele e as zonas
+  vermelhas aparecem no minimapa dele.
+- Mãos dadas com uma skin de braços curtos ou mangas largas: agora as mãos se
+  encontram palma com palma, em vez de entrar no braço do outro. Se o
+  esqueleto da skin não servir, os dois andam lado a lado.
 
 NOVIDADES DA v1.1
 - Mãos dadas, beijo, flores, dança, conversa e jantar em restaurantes.
@@ -35,7 +45,7 @@ COMO INSTALAR
        GTA San Andreas\modloader\HeatSA\HeatSA.ini
 3. Abra o jogo. O mod cria o arquivo HeatSA.log na mesma pasta.
 
-COMO ATUALIZAR DA v1.0
+COMO ATUALIZAR DA v1.0 OU DA v1.1
 1. Feche o jogo.
 2. Copie a pasta "HeatSA" por cima da antiga e aceite substituir os dois
    arquivos. Não apague a pasta antiga: o Heat e o vínculo ficam na subpasta
@@ -129,6 +139,8 @@ O que cada uma faz quando está com você, fora de missão:
 
 
 CONFIGURAÇÃO
+Os textos vêm em português. Para mudar, troque Idioma = PT no HeatSA.ini por
+EN (inglês), ES (espanhol) ou AUTO (o idioma do Windows).
 Abra HeatSA.ini no Bloco de Notas. Dá para ligar e desligar cada parte, trocar
 teclas e botões e mudar tamanhos, tempos e distâncias. Feche e abra o jogo
 depois de mudar. A seção [Denise] vale para as seis namoradas.
@@ -137,22 +149,27 @@ depois de mudar. A seção [Denise] vale para as seis namoradas.
 O QUE JÁ FOI TESTADO
 O mod foi testado em um só computador. A v1.0 rodou em duas cópias do jogo: uma
 com o Essentials Pack da MixMods e outros mods, e outra só com o ASI Loader e o
-Mod Loader. As novidades da v1.1 só rodaram na primeira.
+Mod Loader. A v1.1 rodou nas duas, mas na segunda só foram vistas a chamada, a
+troca de personagem e os momentos com a namorada.
 
 Visto funcionando no jogo: zonas, ícones, Heat guardado e carregado com o save,
 chamada das namoradas, troca a pé, no carro e na moto, CJ dirigindo na fuga,
 saída do carro em chamas, as ajudas da Helena e da Millie, mãos dadas, beijo,
 flores, dança, conversa, jantar, a câmera nova da troca, os dois descendo
-juntos do carro e a entrada no banco do passageiro.
+juntos do carro, a entrada no banco do passageiro, os textos em inglês e
+espanhol, a skin do Skin Selector mantida no CJ durante as trocas, a nova
+posição das mãos com essa skin e os ícones e zonas com o SixHUD.
 
-Só testado em simulação: o aviso da pintura nova, ela aparecer perto de você
-quando fica presa no caminho, mandar a namorada embora segurando o botão, mãos
-dadas e beijo jogando com ela, as ajudas da Denise, da Michelle, da Barbara e
-da Katie, e a volta automática para o CJ em missões e ao salvar.
+Só testado em simulação: o aviso da pintura nova, ela aparecer perto de você quando fica presa no caminho, mandar a
+namorada embora segurando o botão, mãos dadas e beijo jogando com ela, as
+ajudas da Denise, da Michelle, da Barbara e da Katie, e a volta automática para
+o CJ em missões e ao salvar.
 
 
 LIMITES CONHECIDOS
-- Os textos do mod no jogo estão só em português, sem acentos.
+- Os textos do mod no jogo aparecem sem acentos.
+- Se com uma skin a mão ainda entrar no braço do outro, aumente AfastarMaos no
+  HeatSA.ini (até 8). Se os braços ficarem estranhos, use MoverBracos = 0.
 - Save feito antes de instalar o mod carrega sem Heat.
 - De mãos dadas, os braços podem se soltar por um instante em curva fechada ou
   quando alguém passa no meio.

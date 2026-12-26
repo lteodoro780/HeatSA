@@ -6,7 +6,7 @@ struct SceneData { SceneState st; uint32_t since; int me, mate, kind, food; bool
 enum { K_FLOWERS = 4, K_DANCE, K_TALK }; // kind de 1 a 3: beijo
 static SceneData scene;
 static bool InScene() { return scene.st != SC_NONE; }
-static uint32_t handsAt, orderAt, handsLog, letGo; static int handsGun[2]; static float handsSide = 1, handsLife[2], otherSide;
+static uint32_t handsAt, orderAt, handsLog, letGo; static int handsGun[2]; static float skinWide = .035f, turnLate, missed, handsSide = 1, handsLife[2], otherSide;
 static int Mate() { return swap_.Active() ? cjPed : denise; }
 static float Life(uint8_t* c) { return Mem<float>((uintptr_t)c + 0x540); }
 // Arma na mao, ou 0. O soco-ingles fica no lugar dos punhos (0) e nao da para guardar, entao nao conta
@@ -23,18 +23,36 @@ static void DropArms(uint8_t* c) {
 // O braco como o jogo acabou de calcular: ombro, mao e comprimento. Os numeros dos ossos: mao 24/34, antebraco 23/33, braco 22/32
 struct Arm { Vec shoulder, hand; float up, fore; uint8_t *chain, *elbow; };
 static void BoneLimit(uint8_t* chain, int bone, int axis, float low, float high) { ((void (__thiscall*)(void*, int, int, float, float))0x6185E0)(chain, bone, axis, low, high); }
-static bool ReadArm(uint8_t* c, int arm, Arm& a) {
-    uint8_t* p = Mem<uint8_t*>((uintptr_t)c + 0x47C); if (!p) return false;
-    p = Mem<uint8_t*>((uintptr_t)p + 4 + 0x14 + 5 * 4); if (!p) return false;     // tarefa que cuida dos ajustes de osso
-    p = Mem<uint8_t*>((uintptr_t)p + 8 + (arm + 1) * 4); if (!p) return false;    // a deste braco
-    uint8_t* chain = Mem<uint8_t*>((uintptr_t)p + 0x10); if (!chain || Mem<int>((uintptr_t)chain + 0xC) != 4) return false;
-    uint8_t** bone = Mem<uint8_t**>((uintptr_t)chain + 0x10); int first = arm ? 30 : 20; if (!bone) return false;
-    for (int i = 0; i < 3; i++) if (Mem<int>((uintptr_t)bone[i] + 8) != first + 4 - i) return false;
-    // O jogo quase nao deixa o braco descer nem ir para tras, e as maos passavam uma da outra. Os limites mudam so neste braco, enquanto dura
-    float s = arm ? 1.f : -1.f; BoneLimit(chain, first + 2, 0, s * 5.4f - 30, s * 5.4f + 30); BoneLimit(chain, first + 2, 1, arm ? -69.4f : -75.f, arm ? 75.6f : 70.f); BoneLimit(chain, first + 2, 2, -103, 62);
+static bool Finite(const Vec& v) { return std::fabs(v.x) < 1e6f && std::fabs(v.y) < 1e6f && std::fabs(v.z) < 1e6f; } // NaN tambem da falso
+static bool moveArms = true; static ArmGuard guard; static void* bodies[2];
+// O esqueleto do modelo, antes de mexer nele: 1 = serve, 0 = o jogo ainda nao calculou os ossos, -1 = falta osso ou o tamanho nao combina
+static int Skeleton(uint8_t* c, float* size) {
+    void* clump = Mem<void*>((uintptr_t)c + 0x18); if (!clump) return 0;
+    uint8_t* h = ((uint8_t* (__cdecl*)(void*))0x734A40)(clump); if (!h) return -1;
+    int n = Mem<int>((uintptr_t)h + 4); uint8_t *mats = Mem<uint8_t*>((uintptr_t)h + 8), *node = Mem<uint8_t*>((uintptr_t)h + 0x10); if (!mats || !node) return 0;
+    static const int need[9] = {4, 21, 22, 23, 24, 31, 32, 33, 34}; Vec at[9]; Vec me = Pos(c);
+    for (int k = 0; k < 9; k++) {
+        int i = 0; while (i < n && Mem<int>((uintptr_t)node + i * 0x10) != need[k]) i++; if (i >= n) { size[0] = -need[k]; return -1; }
+        at[k] = Mem<Vec>((uintptr_t)mats + i * 0x40 + 0x30);
+    }
+    for (const Vec& v : at) if (!Finite(v) || Dist(v, me) > 4.f) return 0;
+    for (int k : {2, 6}) { size[0] = Dist(at[k], at[k + 1]); size[1] = Dist(at[k + 1], at[k + 2]); if (!ArmFits(size[0], size[1])) return -1; }
+    return 1;
+}
+// 1 = lido, 0 = o jogo ainda nao comecou a mexer este braco (fora da tela, por exemplo), -1 = a conta deu um braco impossivel
+static int ReadArm(uint8_t* c, int arm, Arm& a) {
+    uint8_t* p = Mem<uint8_t*>((uintptr_t)c + 0x47C); if (!p) return 0;
+    p = Mem<uint8_t*>((uintptr_t)p + 4 + 0x14 + 5 * 4); if (!p) return 0;     // tarefa que cuida dos ajustes de osso
+    p = Mem<uint8_t*>((uintptr_t)p + 8 + (arm + 1) * 4); if (!p) return 0;    // a deste braco
+    uint8_t* chain = Mem<uint8_t*>((uintptr_t)p + 0x10); if (!chain || Mem<int>((uintptr_t)chain + 0xC) != 4) return 0;
+    uint8_t** bone = Mem<uint8_t**>((uintptr_t)chain + 0x10); int first = arm ? 30 : 20; if (!bone) return 0;
+    for (int i = 0; i < 3; i++) if (Mem<int>((uintptr_t)bone[i] + 8) != first + 4 - i) return 0;
     Vec at[3]; for (int i = 0; i < 3; i++) at[i] = Mem<Vec>((uintptr_t)bone[i] + 0x6C);
     a.hand = at[0]; a.shoulder = at[2]; a.fore = Dist(at[0], at[1]); a.up = Dist(at[1], at[2]); a.chain = chain; a.elbow = bone[1];
-    return a.up > .1f && a.fore > .1f && a.up + a.fore < .9f && Dist(a.shoulder, Pos(c)) < 1.2f;         // no primeiro quadro os ossos ainda nao foram calculados
+    if (!Finite(at[0]) || !Finite(at[1]) || !Finite(at[2]) || !ArmFits(a.up, a.fore) || Dist(a.shoulder, Pos(c)) > 1.4f) return -1; // no primeiro quadro os ossos ainda nao foram calculados
+    // O jogo quase nao deixa o braco descer nem ir para tras, e as maos passavam uma da outra. Os limites mudam so neste braco, enquanto dura
+    float s = arm ? 1.f : -1.f; BoneLimit(chain, first + 2, 0, s * 5.4f - 30, s * 5.4f + 30); BoneLimit(chain, first + 2, 1, arm ? -69.4f : -75.f, arm ? 75.6f : 70.f); BoneLimit(chain, first + 2, 2, -103, 62);
+    return 1;
 }
 static void BendArm(const Arm& a, float degrees) { // o cotovelo so tem um eixo, e nele a dobra e negativa
     float half = -degrees / 57.29578f / 2, *turn = &Mem<float>((uintptr_t)a.elbow + 0x10); turn[0] = turn[1] = 0; turn[2] = std::sin(half); turn[3] = std::cos(half);
@@ -65,9 +83,9 @@ static void HandsStart(uint8_t* ped, uint32_t now) {
     int h = Mate(); uint8_t* c = PedOf(h); if (!c) { love.on = false; return; }
     Vec me = Pos(ped), it = Pos(c); float a = Heading(ped) / 57.29578f, across = (it.x - me.x) * std::cos(a) + (it.y - me.y) * std::sin(a);
     handsSide = across < -.3f ? -1.f : 1.f; // fica do lado em que ja esta; na duvida, a direita
-    handsGun[0] = GunOf(ped); handsGun[1] = GunOf(c); handsLife[0] = Life(ped); handsLife[1] = Life(c);
+    handsGun[0] = GunOf(ped); handsGun[1] = GunOf(c); handsLife[0] = Life(ped); handsLife[1] = Life(c); guard.Pair(ModelOf(ped), ModelOf(c)); bodies[0] = bodies[1] = nullptr;
     Cmd(0x06C9).I(h).Run(); Unarm(PedRef(ped)); Unarm(h); HandsHide(ped, true); HandsHide(c, true);
-    walk.Reset(); clasp.Reset(); otherSide = 0; love.on = true; handsAt = now ? now : 1; orderAt = 0; Log("t=%u maos dadas: comeco, lado %.0f, dist %.1f", now, handsSide, Dist(me, it));
+    walk.Reset(); clasp.Reset(); otherSide = turnLate = missed = 0; letGo = now - 1000; love.on = true; handsAt = now ? now : 1; orderAt = 0; Log("t=%u maos dadas: comeco, lado %.0f, dist %.1f", now, handsSide, Dist(me, it));
 }
 static void HandsFrame(uint8_t* ped, uint32_t now, float dt) {
     int h = Mate(); uint8_t* c = PedOf(h); if (!love.on || !handsAt) return;
@@ -91,22 +109,44 @@ static void HandsFrame(uint8_t* ped, uint32_t now, float dt) {
     }
     if (go) { ((void (__thiscall*)(void*, const Vec*, float, bool))0x645700)(go, &to, .3f, false); Mem<int>((uintptr_t)go + 8) = walk.run ? 6 : 4; if (!walk.run) StepPace(c, walk.pace); }
     if (walk.mode == Walk::STAND) Mem<float>((uintptr_t)c + 0x55C) = a; // olha para o mesmo lado
+    // Parada, as vezes ela continua virada para onde andava; o ombro fica longe e os bracos entortam. Se nao girar sozinha, gira aqui, sem tranco
+    float late = Turn(a - Mem<float>((uintptr_t)c + 0x558)); turnLate = walk.mode == Walk::STAND && std::fabs(late) > .12f ? turnLate + dt : 0;
+    if (turnLate > .3f) { float most = 3.5f * (dt < .1f ? dt : .1f), by = late > most ? most : late < -most ? -most : late; Cmd(0x0173).I(h).F((Mem<float>((uintptr_t)c + 0x558) + by) * 57.29578f).Run(); }
     // As duas maos vao para o mesmo ponto, ja contando com o quanto os dois andam ate o proximo quadro
     float d = Flat(me, it), step = Mem<float>(0xB7CB5C), beside = ((it.x - me.x) * std::cos(a) + (it.y - me.y) * std::sin(a)) * handsSide; NoFist(ped); NoFist(c);
-    if (walk.mode == Walk::FETCH || d < .35f || d > (clasp.on ? 1.15f : .95f) || (!clasp.on && now - letGo < 500) || beside < d * (clasp.on ? .5f : .75f) || std::fabs(me.z - it.z) > (clasp.on ? .35f : .28f)) { // longe, em degraus, ou um na frente do outro: os bracos ficariam torcidos
+    if (walk.mode == Walk::FETCH || d < .35f || d > (clasp.on ? 1.15f : .95f) || (!clasp.on && (int)(now - letGo) < 500) || beside < d * (clasp.on ? .5f : .75f) || std::fabs(me.z - it.z) > (clasp.on ? .35f : .28f)) { // longe, em degraus, ou um na frente do outro: os bracos ficariam torcidos
         if (now - handsLog > 3000) { handsLog = now; Log("t=%u maos: soltas por enquanto, modo %d, corpos a %.2f, de lado %.2f, passo %.2f, velocidade %.1f", now, walk.mode, d, beside, walk.pace, speed); }
         if (clasp.on) letGo = now;
         clasp.Reset(); DropArms(ped); DropArms(c); return;
     }
-    const int arm[2] = {handsSide > 0 ? 0 : 1, handsSide > 0 ? 1 : 0}; Arm r[2]; bool seen = ReadArm(ped, arm[0], r[0]); seen = ReadArm(c, arm[1], r[1]) && seen;
+    if (guard.off || !moveArms) return; // andam lado a lado, sem mexer os bracos
+    uint8_t* who[2] = {ped, c}; float size[2][2] = {{0, 0}, {0, 0}}; int fit = 1; Arm r[2]; const int arm[2] = {handsSide > 0 ? 0 : 1, handsSide > 0 ? 1 : 0};
+    for (int i = 0; i < 2; i++) {
+        void* body = Mem<void*>((uintptr_t)who[i] + 0x18); if (bodies[i] != body) { if (bodies[i]) { DropBones(who[i]); clasp.Reset(); Log("t=%u maos: o corpo mudou, modelo %d", now, ModelOf(who[i])); } bodies[i] = body; }
+        int k = Skeleton(who[i], size[i]); if (k < fit) fit = k;
+    }
+    bool ready = fit > 0; int got[2] = {0, 0};
+    if (ready) for (int i = 0; i < 2; i++) { got[i] = ReadArm(who[i], arm[i], r[i]); if (got[i] < 0) fit = -1; }
+    if (guard.Step(now, fit)) {
+        Log("t=%u maos: bracos desligados, modelos %d e %d, medidas %.2f/%.2f e %.2f/%.2f, leitura %d e %d", now, ModelOf(ped), ModelOf(c), size[0][0], size[0][1], size[1][0], size[1][1], got[0], got[1]);
+        Say(T("Os bracos desta ~y~skin~w~ nao permitem dar as maos. Voces andam lado a lado."));
+    }
+    if (!ready || guard.off) { if (clasp.on || guard.off) { DropBones(ped); DropBones(c); } clasp.Reset(); return; }
+    bool seen = got[0] > 0 && got[1] > 0;
     Vec mid = {(me.x + it.x) / 2, (me.y + it.y) / 2, (me.z + it.z) / 2}, next = {mid.x + (v.x + w.x) * step / 2, mid.y + (v.y + w.y) * step / 2, mid.z}; float aim[2][3] = {{0, 0, 0}, {0, 0, 0}};
     if (seen) {
         float s[2][3], m[2][3], len[2][2]; for (int i = 0; i < 2; i++) {
             s[i][0] = r[i].shoulder.x - mid.x; s[i][1] = r[i].shoulder.y - mid.y; s[i][2] = r[i].shoulder.z - mid.z; m[i][0] = r[i].hand.x - mid.x; m[i][1] = r[i].hand.y - mid.y; m[i][2] = r[i].hand.z - mid.z; len[i][0] = r[i].up; len[i][1] = r[i].fore; }
-        clasp.Step(dt, s, m, len, aim); for (int i = 0; i < 2; i++) BendArm(r[i], clasp.bend[i]);
+        clasp.Step(dt, s, m, len, aim, (swap_.Active() ? cjModel : ModelOf(ped)) ? skinWide : 0); // as skins costumam ter mangas largas, e a mao entrava no braco do outro for (int i = 0; i < 2; i++) BendArm(r[i], clasp.bend[i]);
+        // As maos nao se encontram ha um tempo: melhor soltar e tentar de novo do que deixar um braco torto no ar
+        missed = clasp.age > 1.f && Dist(r[0].hand, r[1].hand) > .2f + 2 * skinWide ? missed + dt : 0;
+        if (missed > .8f) {
+            Log("t=%u maos: nao se encontraram, pulsos a %.2f, corpos a %.2f, ela virada %.2f, soltas por 2 s", now, Dist(r[0].hand, r[1].hand), d, late);
+            missed = 0; letGo = now + 1500; clasp.Reset(); DropArms(ped); DropArms(c); return;
+        }
         if (now - handsLog > 3000) { // para conferir no log: distancia entre os pulsos; cruzado positivo = um passou do outro
             handsLog = now; float ux = s[1][0] - s[0][0], uy = s[1][1] - s[0][1], n = std::sqrt(ux * ux + uy * uy) + .001f;
-            Log("t=%u maos: corpos a %.2f, pulsos a %.2f, cruzado %.2f, altura %.2f", now, d, Dist(r[0].hand, r[1].hand), ((m[0][0] - m[1][0]) * ux + (m[0][1] - m[1][1]) * uy) / n, m[0][2]);
+            Log("t=%u maos: corpos a %.2f, pulsos a %.2f, cruzado %.2f, altura %.2f, modo %d, ela virada %.2f, velocidade %.1f", now, d, Dist(r[0].hand, r[1].hand), ((m[0][0] - m[1][0]) * ux + (m[0][1] - m[1][1]) * uy) / n, m[0][2], walk.mode, late, speed);
         }
     }
     for (int i = 0; i < 2; i++) PointArm(i ? c : ped, arm[i], {next.x + aim[i][0], next.y + aim[i][1], next.z + aim[i][2]});
@@ -119,7 +159,7 @@ static void Go(SceneState s, uint32_t now) { scene.st = s; scene.since = now; }
 static void Gain(float points) { // so o vinculo do mod; o progresso original do jogo nao muda
     if (!AnyBond() || points <= 0) return;
     Bond& b = bonds[callD.who]; float was = b.s.value; b.Add(points); if (b.s.value <= was) return;
-    char t[120]; snprintf(t, sizeof t, "Vinculo com a %s: ~g~%d~w~ de 100 (+%d).", Name(), (int)(b.s.value + .5f), (int)(points + .5f)); Say(t);
+    char t[120]; snprintf(t, sizeof t, T("Vinculo com a %s: ~g~%d~w~ de 100 (+%d)."), Name(), (int)(b.s.value + .5f), (int)(points + .5f)); Say(t);
 }
 // Nomes das animacoes do proprio jogo. O primeiro e o de quem o jogador controla
 static void PickAnims(bool girl, uint32_t now) {
@@ -239,9 +279,9 @@ static void DinnerBack(uint8_t* ped, uint32_t now, bool ok) { // com a tela escu
     Freeze(false); Cmd(0x0687).I(scene.me).Run(); if (c) Cmd(0x0687).I(scene.mate).Run();
     HideGuns(false); Bars(false); Cmd(0x0581).I(1).Run(); Cmd(0x0373).Run(); Cmd(0x02EB).Run(); Control(true); Cmd(0x03AD).I(1).Run(); Cmd(0x016A).I(500).I(1).Run();
     scene.st = SC_NONE; Log("t=%u jantar: %s", now, ok ? "fim" : "ERRO: a cena nao abriu");
-    if (!ok) { Say("O restaurante nao abriu agora. Tente de novo mais tarde."); return; }
+    if (!ok) { Say(T("O restaurante nao abriu agora. Tente de novo mais tarde.")); return; }
     Cmd(0x0109).I(0).I(-love.cfg.price).Run(); float points = love.DinnerPoints(now);
-    if (points > 0 && AnyBond()) Gain(points); else Say("O jantar foi otimo.");
+    if (points > 0 && AnyBond()) Gain(points); else Say(T("O jantar foi otimo."));
 }
 static void DinnerFrame(uint8_t* ped, uint32_t now) {
     uint32_t t = now - scene.since; const Food& f = FOOD[scene.food]; bool fading = false;
@@ -280,7 +320,7 @@ static void TickLove(uint32_t now, uint8_t* ped, bool playing, bool mission, int
         if (love.on) { in.armed = now - handsAt > 500 && GunOf(ped) > 0; in.hurt = Life(ped) < handsLife[0] - .5f || Life(c) < handsLife[1] - .5f; handsLife[0] = Life(ped); handsLife[1] = Life(c); }
     }
     if (in.hold && !love.on && love.cfg.hands && in.with && in.feet && !in.stars && playing && !mission && !in.date && !in.clear && in.dist <= 6.f && in.bond >= love.cfg.minHands) {
-        in.hold = false; handsWant = now ? now : 1; stay.Reset(); char t[80]; snprintf(t, sizeof t, "%s%s esta vindo.", swap_.Active() ? "O " : "A ", swap_.Active() ? "CJ" : Name()); Say(t);
+        in.hold = false; handsWant = now ? now : 1; stay.Reset(); char t[80]; snprintf(t, sizeof t, T("%s%s esta vindo."), swap_.Active() ? T("O ") : T("A "), swap_.Active() ? "CJ" : Name()); Say(t);
         Cmd(0x06C9).I(Mate()).Run(); Cmd(0x05D9).I(Mate()).I(PedRef(ped)).I(8000).F(1.3f).Run(); Log("t=%u maos dadas: algo no caminho, da a volta, dist %.1f", now, in.dist);
     }
     if (handsWant) {
@@ -289,7 +329,7 @@ static void TickLove(uint32_t now, uint8_t* ped, bool playing, bool mission, int
         else if (in.clear && in.dist < 2.5f) { handsWant = 0; in.hold = true; }
     }
     if (love.on && playing && AnyBond()) { static uint32_t last; uint32_t dt = now - last; last = now; if (dt < 1000) bonds[callD.who].Add(love.cfg.perMinute * dt / 60000.f); }
-    bool held = love.on; LoveOut o = love.Step(in); char b[200]; const char *who = swap_.Active() ? "O CJ" : Name();
+    bool held = love.on; LoveOut o = love.Step(in); char b[200]; const char *who = swap_.Active() ? T("O CJ") : Name();
     if (o.act == LV_TAKE || o.act == LV_KISS || o.act == LV_DINNER || o.act == LV_FUN) stay.Reset(); // ela deixa de esperar
     switch (o.act) {
     case LV_TAKE:   HandsStart(ped, now); break;
@@ -305,19 +345,19 @@ static void TickLove(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     if (o.msg == LM_NONE) return;
     char k[50], m[50]; snprintf(k, sizeof k, "%s", loveKey.Label(UsingPad())); snprintf(m, sizeof m, "%s", handsKey.Label(UsingPad()));
     switch (o.msg) {
-    case LM_TAKEN:   { static bool once; if (once) return; once = true; snprintf(b, sizeof b, "~y~%s~w~ de novo solta as maos.", m); break; }
-    case LM_HINT:    snprintf(b, sizeof b, "~y~%s~w~: beijo; dois toques, surpresa. ~y~%s~w~: maos dadas.", k, m); break;
-    case LM_DOOR:    snprintf(b, sizeof b, "~y~%s~w~: jantar com a %s por ~g~$%d~w~.", k, Name(), love.cfg.price); break;
-    case LM_CALL:    if (callD.st == Call::WITH && c) { if (swap_.Active()) snprintf(b, sizeof b, "O CJ esta longe ou ocupado agora."); else snprintf(b, sizeof b, "A %s esta longe ou ocupada agora. ~y~%s~w~ chama.", Name(), handsKey.Label(UsingPad())); }
-        else if (Dating(callD.who)) snprintf(b, sizeof b, "Chame uma namorada primeiro, com ~y~%s~w~.", handsKey.Label(UsingPad())); else snprintf(b, sizeof b, "Voce ainda nao tem namorada para chamar."); break;
-    case LM_STARS:   snprintf(b, sizeof b, "Com a policia atras, agora nao."); break;
-    case LM_FOOT:    snprintf(b, sizeof b, "Os dois precisam estar a pe."); break;
-    case LM_FAR:     if (in.dist <= 6.f) snprintf(b, sizeof b, "Tem algo entre voces."); else snprintf(b, sizeof b, "%s esta longe demais.", who);
+    case LM_TAKEN:   { static bool once; if (once) return; once = true; snprintf(b, sizeof b, T("~y~%s~w~ de novo solta as maos."), m); break; }
+    case LM_HINT:    snprintf(b, sizeof b, T("~y~%s~w~: beijo; dois toques, surpresa. ~y~%s~w~: maos dadas."), k, m); break;
+    case LM_DOOR:    snprintf(b, sizeof b, T("~y~%s~w~: jantar com a %s por ~g~$%d~w~."), k, Name(), love.cfg.price); break;
+    case LM_CALL:    if (callD.st == Call::WITH && c) { if (swap_.Active()) snprintf(b, sizeof b, T("O CJ esta longe ou ocupado agora.")); else snprintf(b, sizeof b, T("A %s esta longe ou ocupada agora. ~y~%s~w~ chama."), Name(), handsKey.Label(UsingPad())); }
+        else if (Dating(callD.who)) snprintf(b, sizeof b, T("Chame uma namorada primeiro, com ~y~%s~w~."), handsKey.Label(UsingPad())); else snprintf(b, sizeof b, T("Voce ainda nao tem namorada para chamar.")); break;
+    case LM_STARS:   snprintf(b, sizeof b, T("Com a policia atras, agora nao.")); break;
+    case LM_FOOT:    snprintf(b, sizeof b, T("Os dois precisam estar a pe.")); break;
+    case LM_FAR:     if (in.dist <= 6.f) snprintf(b, sizeof b, T("Tem algo entre voces.")); else snprintf(b, sizeof b, T("%s esta longe demais."), who);
         break;
-    case LM_LOW:     snprintf(b, sizeof b, "A %s ainda nao quer. Vinculo: ~r~%d~w~, precisa de %d.", Name(), (int)(in.bond + .5f), o.need); break;
-    case LM_MONEY:   snprintf(b, sizeof b, "O jantar custa ~r~$%d~w~.", o.need); break;
-    case LM_ONLY_CJ: snprintf(b, sizeof b, "Para jantar, volte para o CJ."); break;
-    default:         snprintf(b, sizeof b, "Agora nao da."); break;
+    case LM_LOW:     snprintf(b, sizeof b, T("A %s ainda nao quer. Vinculo: ~r~%d~w~, precisa de %d."), Name(), (int)(in.bond + .5f), o.need); break;
+    case LM_MONEY:   snprintf(b, sizeof b, T("O jantar custa ~r~$%d~w~."), o.need); break;
+    case LM_ONLY_CJ: snprintf(b, sizeof b, T("Para jantar, volte para o CJ.")); break;
+    default:         snprintf(b, sizeof b, T("Agora nao da.")); break;
     }
     Say(b);
 }

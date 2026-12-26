@@ -1,0 +1,200 @@
+﻿HeatSA v1.1.15
+Mod para GTA San Andreas (PC, versión 1.0 US)
+Autor: theosx
+
+La policía ahora te recuerda: tu ropa, tu cara, tu arma, tu coche y el lugar
+del delito. Y puedes llamar a las seis novias de CJ, jugar con ellas y
+llevarlas a la fuga. Desde la v1.1 también se besan, van de la mano, bailan,
+charlan, reciben flores y cenan con CJ.
+
+
+NOVEDADES DE LA v1.1.15
+- Textos del mod en el juego en español, inglés y portugués.
+- Si juegas con una skin que cambia el modelo de CJ, ahora vuelve después del
+  cambio de personaje. Antes aparecía el CJ original.
+- Funciona con SixHUD: los iconos quedan debajo de sus estrellas y las zonas
+  rojas aparecen en su minimapa.
+- De la mano con una skin de brazos cortos o mangas anchas: ahora las manos se
+  juntan palma con palma, en vez de meterse en el brazo del otro. Si el
+  esqueleto de la skin no sirve, los dos caminan lado a lado.
+
+NOVEDADES DE LA v1.1
+- Ir de la mano, besos, flores, baile, charla y cenas en restaurantes.
+- Nueva cámara al cambiar de personaje: pasa de uno a otro sin corte.
+- Todos los controles están en R3. Los botones cambiaron, mira CONTROLES.
+- Tu novia puede esperar donde le digas y volver cuando la llames.
+- Jugando con ella, puedes subir de pasajera al coche de CJ.
+- Quienes van en el mismo coche bajan juntos.
+- Aviso cuando pintas el coche y la policía todavía te recuerda.
+
+
+REQUISITOS
+- GTA San Andreas clásico de PC con el ejecutable 1.0 US. En otra versión el
+  mod no arranca. No funciona en la Definitive Edition, móviles ni consolas.
+- Un ASI Loader.
+- Mod Loader.
+No necesita CLEO.
+
+
+INSTALACIÓN
+1. Cierra el juego y haz una copia de tus partidas guardadas
+   (Documentos\GTA San Andreas User Files).
+2. Copia la carpeta "HeatSA", que está junto a este archivo, dentro de la
+   carpeta "modloader" del juego. Debe quedar así:
+       GTA San Andreas\modloader\HeatSA\HeatSA.asi
+       GTA San Andreas\modloader\HeatSA\HeatSA.ini
+3. Abre el juego. El mod crea el archivo HeatSA.log en la misma carpeta.
+
+ACTUALIZAR DESDE LA v1.0 O LA v1.1
+1. Cierra el juego.
+2. Copia la carpeta "HeatSA" encima de la antigua y acepta reemplazar los dos
+   archivos. No borres la carpeta antigua: el Heat y el vínculo están en la
+   subcarpeta "saves" y siguen valiendo.
+3. Si habías cambiado el HeatSA.ini, repite los cambios en el archivo nuevo,
+   que tiene más opciones.
+
+DESINSTALAR
+Cierra el juego y borra la carpeta modloader\HeatSA. El Heat y el vínculo se
+guardan en archivos .heat separados, dentro de esa carpeta. Para conservar ese
+progreso, copia la subcarpeta "saves" antes de borrar.
+
+
+CONTROLES
+Mantén R3 y pulsa una dirección. En el teclado, cada una tiene su tecla.
+
+R3 + abajo      (O)   Cerca de ella: van de la mano. Otra vez: se sueltan.
+                      Lejos: ella viene hacia ti. Si se queda atascada en el
+                      camino, aparece cerca.
+                      Sin nadie: la llama, o abre la lista.
+R3 + arriba     (L)   Beso, o cena si estás en la puerta de un restaurante.
+                      Dos toques rápidos: flores, baile o charla, al azar.
+R3 + izquierda  (J)   Ella se aparta y espera. Otra vez: vuelve a seguirte.
+                      Mantenido 3 segundos: se va.
+R3 + derecha    (K)   Cambiar entre CJ y la novia.
+
+Para los lados, el stick derecho vale como la cruceta. A pie, R3 solo mantiene
+su función normal en el juego.
+
+Trabajos en taxi, patrulla, ambulancia y otros vehículos, con mando:
+- Solo en el coche: toque corto en R3.
+- Con tu novia: mantén R3 durante 1,5 segundos.
+- Jugando con ella: R3 no inicia trabajos.
+
+Jugando con ella y con CJ al volante, mantén el botón de entrar al vehículo
+(triángulo) cerca del coche para que se siente de pasajera. Desde ahí, el botón
+de disparo dispara por la ventana.
+
+Lista de llamadas (se abre si puede venir más de una):
+- Teclado: número de la novia. J la cierra.
+- Mando: arriba y abajo eligen, derecha o A llama, izquierda cierra.
+
+Los atajos de la v1.0 con Back/Share vienen desactivados. Para usarlos, rellena
+BotaoChamar2 y BotaoTrocar2 en el HeatSA.ini.
+
+
+CÓMO FUNCIONA EL HEAT
+- Al escapar, el lugar del delito se vuelve una zona roja en el mapa:
+      1 o 2 estrellas    500 m de lado    6 horas del juego
+      3 o 4 estrellas    800 m            24 horas
+      5 o 6 estrellas    1200 m           48 horas
+- Los iconos debajo de las estrellas muestran lo que sabe la policía: cara,
+  ropa, coche, arma y cómplice.
+- La policía solo te reconoce si queda alguna pista. Cámbiate de ropa, pinta o
+  cambia el coche y guarda el arma.
+- Pintar solo limpia el coche. El Pay 'n' Spray del juego quita las estrellas,
+  pero la zona y las otras pistas siguen. Los iconos solo se ven en la zona.
+- Fuera de la zona depende de la fuga: con 1 o 2 estrellas nadie te reconoce;
+  con 3 o 4, solo de cerca y más despacio; con 5 o 6, igual que dentro.
+- Si te arrestan o mueres, se borran las pistas.
+- Las misiones no crean Heat, y queda en pausa mientras duran.
+- El Heat se guarda junto con cada partida.
+
+
+LAS NOVIAS
+- Solo aparecen las que ya son novias de CJ en tu partida.
+- Cada una tiene un vínculo de 0 a 100, separado del progreso original del
+  juego, que el mod no cambia. Sube al pasar tiempo juntos y tras las citas
+  buenas. Baja si no la ves durante más de 3 días del juego.
+- Llamarla pide vínculo 25. Jugar con ella pide 50.
+- Ir de la mano, flores, baile y charla piden 35. El beso pide 50.
+- La cena pide 25 y cuesta $60. Vale en la puerta de los restaurantes y locales
+  de comida del juego, solo con CJ, y usa las escenas de cita del propio juego.
+- Estos momentos suben el vínculo. Se sueltan de la mano si corres, sacas un
+  arma, subes a un vehículo o aparece la policía.
+- Cuando juegas con ella en el coche, CJ conduce: huye si hay estrellas, va al
+  punto marcado en el mapa o pasea.
+- El cambio funciona hasta a 150 metros, y cada uno se queda en su lugar.
+- Cuando uno baja del coche, el otro también baja.
+- No puedes guardar mientras juegas con ella. Las misiones y las citas
+  devuelven el control a CJ.
+- Si la derriban, pasa 24 horas del juego sin contestar.
+
+Lo que hace cada una cuando está contigo, fuera de misión:
+  Denise     dispara desde la ventana del coche de más lejos y con mejor
+             puntería
+  Michelle   repara el coche si paras 3 segundos, sin estrellas
+  Helena     trae munición para tus armas, como máximo una vez por día del juego
+  Barbara    hace que las zonas y las pistas se borren 2 veces más rápido
+  Katie      te recupera la vida poco a poco tras 10 segundos de calma
+  Millie     te da de $100 a $500 cada 5 minutos juntos
+
+
+CONFIGURACIÓN
+Los textos vienen en español. Para cambiarlos, sustituye Idioma = ES en el
+HeatSA.ini por EN (inglés), PT (portugués) o AUTO (el idioma de Windows).
+Abre HeatSA.ini con el Bloc de notas. Los nombres de las opciones están en
+portugués, pero las notas del archivo los explican en español. Puedes activar y
+desactivar cada parte y cambiar teclas, botones, tamaños, tiempos y distancias.
+Cierra y abre el juego después de cambiar algo. La sección [Denise] vale para
+las seis novias.
+
+
+QUÉ SE HA PROBADO
+El mod se probó en un solo ordenador. La v1.0 funcionó en dos copias del juego:
+una con el Essentials Pack de MixMods y otros mods, y otra solo con el ASI
+Loader y Mod Loader. La v1.1 funcionó en las dos, pero en la segunda solo se
+vieron las llamadas, el cambio de personaje y los momentos con la novia.
+
+Visto funcionando en el juego: zonas, iconos, Heat guardado y cargado con la
+partida, llamada de las novias, cambio a pie, en coche y en moto, CJ
+conduciendo en la fuga, salida del coche en llamas, las ayudas de Helena y
+Millie, ir de la mano, beso, flores, baile, charla, cena, la nueva cámara del
+cambio, los dos bajando juntos del coche, subir de pasajera, los textos en
+inglés y español, la skin de Skin Selector que se mantiene en CJ durante los
+cambios, la nueva posición de las manos con esa skin, y los iconos y zonas con
+SixHUD.
+
+Solo probado en simulación: el aviso de la pintura nueva, que ella aparezca cerca cuando se queda atascada, mantener el
+botón para que se vaya, ir de la mano y besarse jugando con ella, las ayudas de
+Denise, Michelle, Barbara y Katie, y la vuelta automática a CJ en misiones y al
+guardar.
+
+
+LÍMITES CONOCIDOS
+- Los textos del mod en el juego salen sin acentos.
+- Si con una skin la mano todavía se mete en el brazo del otro, sube
+  AfastarMaos en el HeatSA.ini (hasta 8). Si los brazos quedan raros, pon
+  MoverBracos = 0.
+- Una partida guardada antes de instalar el mod carga sin Heat.
+- De la mano, los brazos pueden separarse un instante en curvas cerradas o
+  cuando alguien pasa por el medio.
+- En la fuga, CJ a veces choca y puede quedarse atascado contra un muro.
+- De noche, el destello del cambio puede verse fuerte. Baja ClaraoDaTroca en el
+  HeatSA.ini (0 = sin destello).
+- Otro mod que cambie las mismas funciones del juego puede desactivar todo el
+  HeatSA o solo una parte. El motivo aparece en HeatSA.log.
+
+¿ENCONTRASTE UN ERROR?
+Envía HeatSA.log (y HeatSA.anterior.log, de la vez anterior), la lista de tus
+mods y qué estabas haciendo.
+
+
+CRÉDITOS Y AVISOS
+Las novedades románticas y la cámara del cambio partieron de sugerencias de
+Junnin Fixed, en los comentarios de LibertyCity. Lupi113 planteó la duda sobre
+la pintura del coche.
+El código, los iconos y los textos de este mod se hicieron con inteligencia
+artificial (Claude, de Anthropic). Las ideas, las decisiones y las pruebas en el
+juego son de theosx, autor del mod.
+Este paquete no contiene archivos del juego ni de otros mods.
+Proyecto gratuito de fan, sin relación con Rockstar Games ni con Take-Two.

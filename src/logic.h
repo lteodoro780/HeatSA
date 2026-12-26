@@ -496,6 +496,26 @@ struct Swap {
 
 // Onde comeca a fileira de icones, nas medidas da tela original (640x448): logo abaixo das estrelas, com folga de 3.
 // O jogo sobe as estrelas em 12 enquanto a vida maxima for menor que 101 (0x588B60). A letra do jogo tem 18 de altura por escala.
+// Com o SixHUD, estrelas, municao, arma e dinheiro formam uma coluna no canto direito. Os icones entram embaixo das estrelas e o resto
+// da coluna desce. Se nao der para abrir esse espaco, ficam a esquerda das estrelas, na mesma linha.
+struct Six {
+    bool on = false, stars = true; float scale = 1, x = 0, y = 0;
+    const uint8_t* showing = nullptr; // no SixHUD: 1 = estrelas na tela agora
+    float start = .0291f, gap = 14.2f, useStart = .0291f, useGap = 14.2f; // inicio da coluna (parte da altura da tela) e espaco depois das estrelas
+    static constexpr float STAR = 24.4f, STEP = 36.9f, SPACE = 12; // medidas lidas do SixHUD, para uma tela de 1080 linhas
+    void Icons(float W, float H, float size, float& right, float& top) const {
+        float u = H / 1080, first = start * H + y * u; right = W * (1 - .0172f) + x * u;
+        if (showing) top = first + (*showing ? (STAR + SPACE) * scale * u : 0);
+        else { right -= (6 * STEP + 8) * scale * u; top = first + STAR * scale * u / 2 - size / 2; }
+        if (top < 0) top = 0;
+    }
+    void Room(float size, float H) { // size 0: sem icones
+        useStart = start; useGap = gap; if (size <= 0) return;
+        float s = scale < .1f ? .1f : scale, u = H / 1080, more = size / s + SPACE * u;
+        if (showing && *showing) useGap = gap + more / u; else if (showing) useStart = start + more / H;
+    }
+};
+inline int16_t Short(float v) { return (int16_t)(v < -32000.f ? -32000.f : v > 32000.f ? 32000.f : v); }
 inline float IconsTop(float starTop, float starScale, int maxHealth) { return starTop - (maxHealth < 101 ? 12.f : 0.f) + 18.f * starScale + 3.f; }
 
 // R3 com o analogico direito todo para o lado vale como R3 com a seta
@@ -708,8 +728,8 @@ struct Walk {
 struct Clasp {
     float at[3], fix[2][3], age, bend[2]; bool on; // bend: dobra do cotovelo, em graus
     void Reset() { *this = Clasp(); }
-    // bone[i]: tamanho do braco e do antebraco
-    void Step(float dt, const float shoulder[2][3], const float hand[2][3], const float bone[2][2], float aim[2][3]) {
+    // bone[i]: tamanho do braco e do antebraco. wide: quanto cada pulso se afasta a mais, para roupas e bracos mais grossos
+    void Step(float dt, const float shoulder[2][3], const float hand[2][3], const float bone[2][2], float aim[2][3], float wide = 0) {
         if (dt > .1f) dt = .1f;
         float want[3] = {(shoulder[0][0] + shoulder[1][0]) / 2, (shoulder[0][1] + shoulder[1][1]) / 2, -9}, low[2];
         for (int i = 0; i < 2; i++) { // o mais baixo que os dois bracos alcancam, quase esticados
@@ -721,7 +741,7 @@ struct Clasp {
         for (int k = 0; k < 3; k++) at[k] += (want[k] - at[k]) * soft;
         float ux = shoulder[1][0] - shoulder[0][0], uy = shoulder[1][1] - shoulder[0][1], n = std::sqrt(ux * ux + uy * uy); if (n < .01f) n = .01f;
         for (int i = 0; i < 2; i++) {
-            float palm = (i ? .02f : -.02f) / n, goal[3] = {at[0] + ux * palm, at[1] + uy * palm, low[i] > at[2] - .07f ? low[i] : at[2] - .07f}, len = 0; // cada pulso do seu lado; num desnivel, o de quem esta mais baixo fica um pouco abaixo
+            float palm = (i ? .02f + wide : -.02f - wide) / n, goal[3] = {at[0] + ux * palm, at[1] + uy * palm, low[i] > at[2] - .07f ? low[i] : at[2] - .07f}, len = 0; // cada pulso do seu lado; num desnivel, o de quem esta mais baixo fica um pouco abaixo
             for (int k = 0; k < 3; k++) { if (age > .3f) fix[i][k] += (goal[k] - hand[i][k]) * soft; len += fix[i][k] * fix[i][k]; }
             // A dobra sai direto da distancia ate o ombro: esticado, o ajuste do jogo nao dobra o braco e a mao passa do ponto
             float far_ = 0, a = bone[i][0], b = bone[i][1]; for (int k = 0; k < 3; k++) far_ += (goal[k] - shoulder[i][k]) * (goal[k] - shoulder[i][k]);
@@ -730,6 +750,22 @@ struct Clasp {
             bend[i] = age <= dt ? turn : bend[i] + (turn - bend[i]) * (1 - std::exp(-dt * 10));
             len = std::sqrt(len); for (int k = 0; k < 3; k++) { if (len > .12f) fix[i][k] *= .12f / len; aim[i][k] = goal[k] + fix[i][k]; }
         }
+    }
+};
+
+// O braco de uma skin serve para dar as maos? Tamanhos em metros; o CJ tem 0,28 e 0,28. Esqueleto quebrado da zero, enorme ou NaN
+inline bool ArmFits(float up, float fore) { return up > .12f && fore > .12f && up < .5f && fore < .5f && up + fore > .32f && up + fore < .82f; }
+// Decide quando desistir de mexer os bracos. fit: 1 = medida boa, 0 = ainda sem medida, -1 = ruim
+struct ArmGuard {
+    bool off; int models[2]; uint32_t badAt;
+    void Reset() { off = false; models[0] = models[1] = -1; badAt = 0; }
+    void Pair(int a, int b) { if (a != models[0] || b != models[1]) { Reset(); models[0] = a; models[1] = b; } badAt = 0; } // skin nova: tenta outra vez
+    // Devolve true uma vez, quando desiste
+    bool Step(uint32_t ms, int fit) {
+        if (off || fit > 0) { badAt = 0; return false; }
+        if (!badAt) { badAt = ms ? ms : 1; return false; }
+        if (ms - badAt < (fit < 0 ? 500u : 3000u)) return false;
+        off = true; return true;
     }
 };
 
@@ -948,7 +984,8 @@ enum { PAD_LT = 0x10000, PAD_RT = 0x20000 }; // gatilhos nao tem bit proprio no 
 inline int ParsePad(const char* s) {
     static const struct { const char* name; int bit; } names[] = {
         {"CIMA", 1}, {"BAIXO", 2}, {"ESQUERDA", 4}, {"DIREITA", 8}, {"START", 0x10}, {"BACK", 0x20}, {"L3", 0x40}, {"R3", 0x80},
-        {"LB", 0x100}, {"RB", 0x200}, {"L1", 0x100}, {"R1", 0x200}, {"L2", PAD_LT}, {"R2", PAD_RT}, {"SHARE", 0x20}, {"A", 0x1000}, {"B", 0x2000}, {"X", 0x4000}, {"Y", 0x8000}, {"LT", PAD_LT}, {"RT", PAD_RT}, {"NAO", 0}};
+        {"LB", 0x100}, {"RB", 0x200}, {"L1", 0x100}, {"R1", 0x200}, {"L2", PAD_LT}, {"R2", PAD_RT}, {"SHARE", 0x20}, {"A", 0x1000}, {"B", 0x2000}, {"X", 0x4000}, {"Y", 0x8000}, {"LT", PAD_LT}, {"RT", PAD_RT}, {"NAO", 0},
+        {"UP", 1}, {"DOWN", 2}, {"LEFT", 4}, {"RIGHT", 8}, {"ARRIBA", 1}, {"ABAJO", 2}, {"IZQUIERDA", 4}, {"DERECHA", 8}, {"NO", 0}, {"NONE", 0}};
     int mask = 0;
     while (*s) {
         char w[12]; int n = 0;

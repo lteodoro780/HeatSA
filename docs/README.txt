@@ -1,4 +1,4 @@
-﻿HeatSA v1.1
+﻿HeatSA v1.1.15
 Mod for GTA San Andreas (PC, version 1.0 US)
 Author: theosx
 
@@ -8,6 +8,16 @@ taken along on the getaway. In v1.1 they also kiss, hold hands, dance, chat,
 receive flowers and have dinner with CJ.
 
 
+NEW IN v1.1.15
+- In-game text in English, Spanish and Portuguese.
+- If you play with a skin that changes CJ's model, it now comes back after a
+  character swap. Before, the original CJ appeared instead.
+- Works with SixHUD: the icons sit under its stars and the red zones show on
+  its minimap.
+- Holding hands with a skin that has short arms or wide sleeves: the hands now
+  meet palm to palm instead of going into the other's arm. If the skin's
+  skeleton does not suit it, the two walk side by side.
+
 NEW IN v1.1
 - Holding hands, kissing, flowers, dancing, chatting and restaurant dinners.
 - New character swap camera: it moves from one to the other without a cut.
@@ -16,8 +26,6 @@ NEW IN v1.1
 - While playing as her, you can get into CJ's car as a passenger.
 - Whoever shares the car now gets out together.
 - A message when you respray the car but the police still remember you.
-
-NOTE: the mod's in-game text is in Brazilian Portuguese only.
 
 
 REQUIREMENTS
@@ -37,7 +45,7 @@ INSTALL
        GTA San Andreas\modloader\HeatSA\HeatSA.ini
 3. Start the game. The mod creates HeatSA.log in the same folder.
 
-UPDATING FROM v1.0
+UPDATING FROM v1.0 OR v1.1
 1. Close the game.
 2. Copy the "HeatSA" folder over the old one and accept replacing both files.
    Do not delete the old folder: Heat and bond are stored in its "saves"
@@ -132,7 +140,10 @@ What each one does while with you, outside missions:
 
 
 SETTINGS
-Open HeatSA.ini in Notepad (comments are in Portuguese). You can turn each part
+The text comes in English. To change it, replace Idioma = EN in HeatSA.ini with
+ES (Spanish), PT (Portuguese) or AUTO (the Windows language).
+Open HeatSA.ini in Notepad. Setting names are in Portuguese, but the notes in
+the file explain them in English. You can turn each part
 on or off and change keys, buttons, sizes, times and distances. Restart the
 game afterwards. The [Denise] section applies to all six girlfriends.
 
@@ -140,21 +151,28 @@ game afterwards. The [Denise] section applies to all six girlfriends.
 WHAT HAS BEEN TESTED
 Tested on a single computer. v1.0 ran on two copies of the game: one with
 MixMods' Essentials Pack and other mods, and one with only an ASI Loader and
-Mod Loader. The v1.1 additions have only run on the first one.
+Mod Loader. v1.1 has run on both, but on the second one only calling, swapping
+and the moments with the girlfriend were seen.
 
 Seen working in game: zones, icons, Heat saved and loaded with the save,
 calling the girlfriends, swapping on foot, in cars and on motorcycles, CJ
 driving the getaway, leaving a burning car, Helena's and Millie's help, holding
 hands, kissing, flowers, dancing, chatting, dinner, the new swap camera, both
-getting out of the car together and getting into the passenger seat.
+getting out of the car together, getting into the passenger seat, the
+English and Spanish text, a skin from Skin Selector staying on CJ through
+swaps, the new hand position with that skin, and the icons and zones with
+SixHUD.
 
 Simulation only: the respray message, her appearing near you when stuck on the
-way, holding the button to send her away, holding hands and kissing while
-playing as her, Denise's, Michelle's, Barbara's and Katie's help, and the
-automatic return to CJ for missions and saving.
+way, holding the button to send her away,
+holding hands and kissing while playing as her, Denise's, Michelle's, Barbara's
+and Katie's help, and the automatic return to CJ for missions and saving.
 
 
 KNOWN LIMITS
+- The mod's in-game text has no accents.
+- If a hand still goes into the other's arm with a skin, raise AfastarMaos in
+  HeatSA.ini (up to 8). If the arms look odd, set MoverBracos = 0.
 - A save made before installing the mod loads with no Heat.
 - While holding hands, arms may separate for a moment on tight turns or when
   someone walks between you.
