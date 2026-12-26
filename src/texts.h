@@ -82,6 +82,17 @@ static const char* const TEXTS[][LANGS] = {
     {"Os tiras reconheceram o seu ~r~carro~w~!", "The cops recognized your ~r~car~w~!", "La policia reconocio tu ~r~auto~w~!"},
     {"Os tiras ~r~reconheceram~w~ voce!", "The cops ~r~recognized~w~ you!", "La policia te ~r~reconocio~w~!"},
     {"Visual novo: os tiras perderam uma ~g~pista~w~.", "New look: the cops lost a ~g~clue~w~.", "Nuevo aspecto: la policia perdio una ~g~pista~w~."},
+    // testemunhas
+    {"rosto", "face", "cara"},
+    {"roupa", "clothes", "ropa"},
+    {"carro", "car", "auto"},
+    {"arma", "weapon", "arma"},
+    {"A testemunha ~r~ligou~w~ para a policia. Ela viu: ~y~%s~w~.", "The witness ~r~called~w~ the police. They saw your: ~y~%s~w~.", "El testigo ~r~llamo~w~ a la policia. Vio: ~y~%s~w~."},
+    {"A testemunha ~r~ligou~w~ para a policia, mas nao viu voce direito.", "The witness ~r~called~w~ the police, but did not see you well.", "El testigo ~r~llamo~w~ a la policia, pero no te vio bien."},
+    {"Alguem viu o crime e vai ~r~ligar~w~ para a policia. Mire na testemunha para ela ficar quieta.", "Someone saw the crime and will ~r~call~w~ the police. Aim at the witness to keep them quiet.", "Alguien vio el crimen y va a ~r~llamar~w~ a la policia. Apunta al testigo para que se calle."},
+    {"Alguem viu o crime e vai ~r~ligar~w~ para a policia. Impeca a ligacao ou fuja.", "Someone saw the crime and will ~r~call~w~ the police. Stop the call or get away.", "Alguien vio el crimen y va a ~r~llamar~w~ a la policia. Evita la llamada o huye."},
+    {"Uma testemunha vai ~r~ligar~w~ para a policia!", "A witness is going to ~r~call~w~ the police!", "Un testigo va a ~r~llamar~w~ a la policia!"},
+    {"Ninguem mais vai contar: a policia ~g~nao foi chamada~w~.", "Nobody is going to tell: the police ~g~were not called~w~.", "Nadie va a contar nada: la policia ~g~no fue llamada~w~."},
     // carinho
     {"Os bracos desta ~y~skin~w~ nao permitem dar as maos. Voces andam lado a lado.", "The arms of this ~y~skin~w~ do not allow holding hands. You walk side by side.", "Los brazos de esta ~y~skin~w~ no permiten darse la mano. Caminan lado a lado."},
     {"O restaurante nao abriu agora. Tente de novo mais tarde.", "The restaurant did not open now. Try again later.", "El restaurante no abrio ahora. Intentalo mas tarde."},

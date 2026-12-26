@@ -1,12 +1,42 @@
-﻿HeatSA v1.1.15
+﻿HeatSA v1.2
 Mod para GTA San Andreas (PC, versão 1.0 US)
 Autor: theosx
 
 A polícia passa a lembrar de você: da sua roupa, do seu rosto, da sua arma,
 do seu carro e do lugar do crime. E as seis namoradas do CJ podem ser
 chamadas, controladas e levadas para a fuga. Na v1.1, elas também beijam,
-andam de mãos dadas, dançam, conversam, recebem flores e jantam com o CJ.
+andam de mãos dadas, dançam, conversam, recebem flores e jantam com o CJ. Na
+v1.2, assaltam lanchonetes com ele.
 
+
+NOVIDADES DA v1.2
+- Assaltos em lanchonetes, sozinho ou com a namorada: aponte a arma para o
+  atendente, pegue o dinheiro e fuja antes da polícia. Os dois usam bandana.
+- Cada namorada ajuda no assalto de um jeito se ficar esperando na rua: a
+  Helena sobe em um telhado com um rifle de precisão, a Michelle espera no carro
+  de fuga. Veja OS ASSALTOS.
+- Testemunhas: sem policial por perto, a estrela só vem se alguém viu o crime e
+  conseguiu ligar. Quem viu foge com um telefone em cima da cabeça, e uma barra
+  mostra a ligação.
+- Você pode impedir a ligação: mire na testemunha até ela desistir, ou derrube.
+  Se mais alguém vir, vira testemunha também.
+- A polícia só sabe o que ela viu: rosto, roupa, carro ou arma, conforme a
+  distância. Com o rosto coberto, ele não entra na descrição. Se ninguém viu,
+  não vem estrela.
+- A namorada entra com você: quem está junto entra e sai de lojas, casas e
+  restaurantes. Se você mandar esperar na rua, ela fica lá até você voltar.
+- Crime dentro de loja: a zona vermelha agora fica na porta da loja. Antes, ela
+  ia para outro ponto do mapa.
+- Avisos com o botão certo: os avisos mostram a tecla ou o botão do controle,
+  conforme o que você está usando, e mudam na hora quando você troca.
+- A namorada acompanha melhor: ela escala muros, dá a volta em obstáculos e
+  corre mais cedo quando há tiroteio.
+- Ela vem de carro quando fica para trás: a partir de 100 m se você sai
+  dirigindo, ou de 200 m se você está a pé. Se não houver carro por perto, ela
+  chega dirigindo de fora da sua vista.
+- A namorada chamada não aparece mais colada em pedestres, onde podia ficar
+  presa na multidão.
+- Voltar para o CJ funciona de qualquer distância, e ele fica onde estava.
 
 NOVIDADES DA v1.1.15
 - Textos do mod no jogo em português, inglês e espanhol.
@@ -43,11 +73,14 @@ COMO INSTALAR
    "modloader" do jogo. Deve ficar assim:
        GTA San Andreas\modloader\HeatSA\HeatSA.asi
        GTA San Andreas\modloader\HeatSA\HeatSA.ini
-3. Abra o jogo. O mod cria o arquivo HeatSA.log na mesma pasta.
+       GTA San Andreas\modloader\HeatSA\HeistSA.asi    (os assaltos)
+       GTA San Andreas\modloader\HeatSA\HeistSA.ini
+3. Abra o jogo. O mod cria os arquivos HeatSA.log e HeistSA.log na mesma pasta.
+Não mude o nome dos arquivos: as duas partes se procuram pelo nome.
 
-COMO ATUALIZAR DA v1.0 OU DA v1.1
+COMO ATUALIZAR DE UMA VERSÃO ANTERIOR
 1. Feche o jogo.
-2. Copie a pasta "HeatSA" por cima da antiga e aceite substituir os dois
+2. Copie a pasta "HeatSA" por cima da antiga e aceite substituir os
    arquivos. Não apague a pasta antiga: o Heat e o vínculo ficam na subpasta
    "saves" e continuam valendo.
 3. Se você tinha mudado o HeatSA.ini, refaça as mudanças no arquivo novo, que
@@ -92,6 +125,48 @@ Os atalhos da v1.0 com Back/Share vêm desligados. Para usar, preencha
 BotaoChamar2 e BotaoTrocar2 no HeatSA.ini.
 
 
+OS ASSALTOS
+1. Entre em um Cluckin' Bell, Burger Shot ou pizzaria com uma arma de fogo.
+2. Aponte para o atendente e mantenha a mira. Ele entrega dinheiro três vezes,
+   de $80 a $200 em cada uma.
+3. Saia antes do alarme: 10 segundos sozinho, 18 com a namorada junto. Com o
+   alarme, são duas estrelas.
+4. Se você sair antes do alarme, o atendente liga para a polícia em 8 segundos,
+   e vem uma estrela.
+- A mesma lanchonete volta a ter dinheiro depois de 24 horas do jogo, cerca de
+  24 minutos de verdade. Em missões, o assalto não começa.
+- A bandana aparece sozinha no começo do assalto e sai na rua, depois de 10
+  segundos sem estrelas. Para pôr ou tirar quando quiser: tecla B ou, no
+  controle e a pé, segure a seta para a esquerda por pouco mais de meio segundo.
+- Se a namorada entrar com você, aponta a arma para o atendente, e o alarme
+  demora mais.
+- Se preferir que ela fique na rua, mande esperar (R3 + esquerda ou J) a até 60
+  metros da porta e entre. Cada uma ajuda de um jeito:
+  Denise     atira nos policiais quando você sai, por até 40 segundos
+  Helena     sobe em um telhado perto da porta com um rifle de precisão. Só
+             desce quando você está a mais de 120 metros, entra em outro lugar
+             ou chama. Troque para ela (R3 + direita) e jogue com o rifle
+  Michelle   espera sentada em um carro ligado, marcado no mapa
+  Barbara    atrasa o alarme em 10 segundos e a ligação em 20
+  Katie      cura você e dá colete quando você chega perto dela
+  Millie     faz o dinheiro render 50% a mais
+- Para desligar os assaltos, use Ligado = 0 no HeistSA.ini. O resto do mod
+  continua igual.
+
+
+AS TESTEMUNHAS
+- Valem na rua, a pé ou de carro, quando nenhum policial vê o crime. Missões,
+  interiores e brigas de gangue continuam como no jogo.
+- Quem estava a até 30 m e olhando pode ver: até 3 pessoas por vez.
+- A testemunha foge por 3 segundos (telefone amarelo) e liga por 8 (telefone
+  vermelho, com a barra). Ela também aparece no radar.
+- Mire nela com uma arma de fogo por 1,5 segundo e ela desiste. Bater nela faz
+  a ligação recomeçar. Derrubar acaba com a ligação.
+- Se ela fugir para longe, a ligação termina mesmo assim.
+- Depois da ligação, vem pelo menos 1 estrela.
+- Para desligar, use Testemunhas = 0 no HeatSA.ini.
+
+
 COMO FUNCIONA O HEAT
 - Ao escapar da polícia, a área do crime vira uma zona vermelha no mapa:
       1 a 2 estrelas    500 m de lado     6 horas do jogo
@@ -123,8 +198,11 @@ AS NAMORADAS
   arma, entrar em um veículo ou a polícia aparecer.
 - Quando você controla a namorada no carro, o CJ dirige: foge se houver
   estrelas, vai ao ponto marcado no mapa ou passeia.
-- A troca funciona a até 150 metros, e cada um fica no seu lugar.
+- A troca para ela funciona a até 150 metros; a volta para o CJ, de qualquer
+  distância. Cada um fica no seu lugar.
 - Quando um sai do carro, o outro desce também.
+- Ela entra e sai com você de lojas, casas e restaurantes. Dentro deles não dá
+  para trocar de personagem.
 - Não dá para salvar enquanto você controla a namorada. Missões e encontros
   devolvem o controle ao CJ.
 - Se ela for derrubada, fica 24 horas do jogo sem atender.
@@ -139,11 +217,14 @@ O que cada uma faz quando está com você, fora de missão:
 
 
 CONFIGURAÇÃO
-Os textos vêm em português. Para mudar, troque Idioma = PT no HeatSA.ini por
-EN (inglês), ES (espanhol) ou AUTO (o idioma do Windows).
+Os textos vêm em português. Para mudar, troque Idioma = PT por EN (inglês),
+ES (espanhol) ou AUTO (o idioma do Windows) nos dois arquivos: HeatSA.ini e
+HeistSA.ini.
 Abra HeatSA.ini no Bloco de Notas. Dá para ligar e desligar cada parte, trocar
 teclas e botões e mudar tamanhos, tempos e distâncias. Feche e abra o jogo
 depois de mudar. A seção [Denise] vale para as seis namoradas.
+Os assaltos têm o seu arquivo, o HeistSA.ini: valores, tempos, estrelas, cor da
+bandana, botões e a ajuda de cada namorada.
 
 
 O QUE JÁ FOI TESTADO
@@ -158,12 +239,29 @@ saída do carro em chamas, as ajudas da Helena e da Millie, mãos dadas, beijo,
 flores, dança, conversa, jantar, a câmera nova da troca, os dois descendo
 juntos do carro, a entrada no banco do passageiro, os textos em inglês e
 espanhol, a skin do Skin Selector mantida no CJ durante as trocas, a nova
-posição das mãos com essa skin e os ícones e zonas com o SixHUD.
+posição das mãos com essa skin, os ícones e zonas com o SixHUD, a namorada
+entrando e saindo de uma loja, a zona na porta depois de um crime lá dentro,
+testemunhas ligando, sendo derrubadas ou desistindo sob a mira, e a namorada
+esperando na rua enquanto você entra em uma loja, escalando um muro e chegando
+de carro depois de ficar longe.
 
-Só testado em simulação: o aviso da pintura nova, ela aparecer perto de você quando fica presa no caminho, mandar a
+Nos assaltos, quase sempre no Cluckin' Bell de Willowfield, também foi visto: o
+assalto com o CJ e com a namorada, o alarme, as estrelas, a bandana nos dois, o
+botão do controle, a Denise atirando nos policiais, a Michelle no carro de fuga,
+a Helena no telhado, jogar com o rifle dela e voltar para o CJ com ela ainda lá
+em cima. A ajuda de Barbara, Katie e Millie no assalto foi vista em um teste
+rápido.
+
+Só testado em simulação: a volta para o CJ de longe, a namorada evitando a
+multidão ao ser chamada, o CJ vindo de carro quando você joga com ela e o
+chama, a namorada seguindo você no próprio carro depois de uma
+troca de personagem, os avisos mudando entre teclado e controle, o aviso da
+pintura nova, ela aparecer perto de você quando fica presa no caminho, mandar a
 namorada embora segurando o botão, mãos dadas e beijo jogando com ela, as
-ajudas da Denise, da Michelle, da Barbara e da Katie, e a volta automática para
-o CJ em missões e ao salvar.
+ajudas da Denise, da Michelle, da Barbara e da Katie fora dos assaltos, e a volta
+automática para o CJ em missões e ao salvar. Nos assaltos: a Helena descer
+quando você se afasta, a Helena cobrindo do chão, os avisos em inglês e espanhol
+e os telhados das outras lanchonetes.
 
 
 LIMITES CONHECIDOS
@@ -173,15 +271,20 @@ LIMITES CONHECIDOS
 - Save feito antes de instalar o mod carrega sem Heat.
 - De mãos dadas, os braços podem se soltar por um instante em curva fechada ou
   quando alguém passa no meio.
+- Ela não acha caminho por dentro de prédios nem escala muros altos demais.
 - Na fuga, o CJ ao volante às vezes bate e pode ficar preso em um muro.
 - À noite, o clarão da troca pode ficar forte. Diminua ClaraoDaTroca no
   HeatSA.ini (0 = sem clarão).
+- Em 5 das 32 lanchonetes não há telhado bom por perto. Nelas, a Helena cobre do
+  chão, com um rifle comum.
+- A bandana é só visual: a polícia ainda pode lembrar do seu rosto.
+- Outro mod que mude os atendentes ou o assalto pode atrapalhar os assaltos.
 - Outro mod que altere as mesmas funções do jogo pode desligar o HeatSA
   inteiro ou só uma parte. O motivo aparece no HeatSA.log.
 
 ACHOU UM ERRO?
-Envie o HeatSA.log (e o HeatSA.anterior.log, da vez anterior), a lista dos
-seus mods e o que você estava fazendo.
+Envie o HeatSA.log e o HeistSA.log (e os dois .anterior.log, da vez anterior), a
+lista dos seus mods e o que você estava fazendo.
 
 
 CRÉDITOS E AVISOS
@@ -191,5 +294,6 @@ pintura do carro.
 O código, os ícones e os textos deste mod foram feitos com inteligência
 artificial (Claude, da Anthropic). As ideias, as decisões e os testes no jogo
 são de theosx, autor do mod.
-Este pacote não contém arquivos do jogo nem de outros mods.
+Este pacote não contém arquivos do jogo nem de outros mods. As bandanas são as
+do próprio jogo.
 Projeto gratuito de fã, sem ligação com a Rockstar Games nem com a Take-Two.

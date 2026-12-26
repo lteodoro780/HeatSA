@@ -79,6 +79,10 @@ static void HandsStop(const char* why) {
     if (c && Life(c) > 0.f) { DropArms(c); if (!CarOf(c)) { Cmd(0x0687).I(Mate()).Run(); if (handsGun[1] > 0) Cmd(0x01B9).I(Mate()).I(handsGun[1]).Run(); } } // volta para o grupo no proximo segundo
     walk.Reset(); clasp.Reset(); handsAt = 0;
 }
+static float HandsSide() { return handsSide; }
+static void HandsAgain(uint32_t now) { // depois de uma porta: recomeca o passo do outro lado, ainda de maos dadas
+    walk.Reset(); clasp.Reset(); otherSide = turnLate = missed = 0; orderAt = 0; letGo = now;
+}
 static void HandsStart(uint8_t* ped, uint32_t now) {
     int h = Mate(); uint8_t* c = PedOf(h); if (!c) { love.on = false; return; }
     Vec me = Pos(ped), it = Pos(c); float a = Heading(ped) / 57.29578f, across = (it.x - me.x) * std::cos(a) + (it.y - me.y) * std::sin(a);
@@ -343,13 +347,13 @@ static void TickLove(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     default: break;
     }
     if (o.msg == LM_NONE) return;
-    char k[50], m[50]; snprintf(k, sizeof k, "%s", loveKey.Label(UsingPad())); snprintf(m, sizeof m, "%s", handsKey.Label(UsingPad()));
+    char k[50], m[50]; snprintf(k, sizeof k, "%s", loveKey.Label()); snprintf(m, sizeof m, "%s", handsKey.Label());
     switch (o.msg) {
     case LM_TAKEN:   { static bool once; if (once) return; once = true; snprintf(b, sizeof b, T("~y~%s~w~ de novo solta as maos."), m); break; }
     case LM_HINT:    snprintf(b, sizeof b, T("~y~%s~w~: beijo; dois toques, surpresa. ~y~%s~w~: maos dadas."), k, m); break;
     case LM_DOOR:    snprintf(b, sizeof b, T("~y~%s~w~: jantar com a %s por ~g~$%d~w~."), k, Name(), love.cfg.price); break;
-    case LM_CALL:    if (callD.st == Call::WITH && c) { if (swap_.Active()) snprintf(b, sizeof b, T("O CJ esta longe ou ocupado agora.")); else snprintf(b, sizeof b, T("A %s esta longe ou ocupada agora. ~y~%s~w~ chama."), Name(), handsKey.Label(UsingPad())); }
-        else if (Dating(callD.who)) snprintf(b, sizeof b, T("Chame uma namorada primeiro, com ~y~%s~w~."), handsKey.Label(UsingPad())); else snprintf(b, sizeof b, T("Voce ainda nao tem namorada para chamar.")); break;
+    case LM_CALL:    if (callD.st == Call::WITH && c) { if (swap_.Active()) snprintf(b, sizeof b, T("O CJ esta longe ou ocupado agora.")); else snprintf(b, sizeof b, T("A %s esta longe ou ocupada agora. ~y~%s~w~ chama."), Name(), handsKey.Label()); }
+        else if (Dating(callD.who)) snprintf(b, sizeof b, T("Chame uma namorada primeiro, com ~y~%s~w~."), handsKey.Label()); else snprintf(b, sizeof b, T("Voce ainda nao tem namorada para chamar.")); break;
     case LM_STARS:   snprintf(b, sizeof b, T("Com a policia atras, agora nao.")); break;
     case LM_FOOT:    snprintf(b, sizeof b, T("Os dois precisam estar a pe.")); break;
     case LM_FAR:     if (in.dist <= 6.f) snprintf(b, sizeof b, T("Tem algo entre voces.")); else snprintf(b, sizeof b, T("%s esta longe demais."), who);

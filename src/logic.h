@@ -43,6 +43,8 @@ struct Input {
     int partner;           // quem esta ao lado: 0 = ninguem, 1 + numero da namorada (Denise = 1), ou 7 = o CJ
     int cool = 1;          // quantas vezes mais rapido as zonas e pistas se apagam (a Barbara ajuda)
 };
+// O que uma testemunha viu do CJ. sig 0 = nao viu; carModel < 0 = nao viu carro
+struct Saw { uint32_t sig[CLUES]; int partner, carRef, carModel; uint8_t c1, c2; float carX, carY; };
 enum Event { EV_NONE, EV_ZONE, EV_CAR_MARKED, EV_CAR_CLEAN, EV_RECOGNISED_CAR, EV_RECOGNISED_LOOK, EV_LOOK_CLEAN, EV_PARTNER, EV_ZONE_PAINTED };
 enum End { END_NONE, END_ESCAPED, END_CAUGHT, END_MISSION, END_RELOAD };
 struct Output { Event ev; int giveStars; End end; bool sawPartner; }; // sawPartner: acabaram de ver a Denise
@@ -76,7 +78,7 @@ struct Heat {
         mate = Clue();
         for (int i = 0; i < ICONS; i++) { known[i] = seen[i] = false; cleaned[i] = 0; }
         suspicion = 0; prevStars = maxStars = 0; lastClock = -1; crimeX = crimeY = 0;
-        lastMs = lostAt = skipUntil = paintAt = 0; painted = false; lookHold = 0; started = caught = missionChase = false;
+        lastMs = lostAt = skipUntil = paintAt = 0; painted = false; lookHold = 0; started = caught = missionChase = told = false; toldX = toldY = 0;
     }
     static int Tier(int s) { return s <= 2 ? 0 : s <= 4 ? 1 : 2; }
     static bool Inside(const Zone& a, float x, float y) {
@@ -122,6 +124,14 @@ struct Heat {
         for (auto& i : c) Settle(i, m);
         for (auto& i : k) Settle(i, m);
         Settle(mate, m);
+    }
+    // Uma testemunha ligou: a policia so sabe o que ela viu, e a zona fica no lugar do crime
+    bool told; float toldX, toldY;
+    void Told(const Saw& s, int stars, float x, float y) {
+        told = true; toldX = x; toldY = y;
+        if (cfg.useLook) for (int i = 0; i < CLUES; i++) if (s.sig[i]) k[i] = Clue{true, s.sig[i], stars, cfg.clueHours[i] * 60.f, true};
+        if (cfg.useCar && s.carModel >= 0) { Input v{}; v.carRef = s.carRef; v.carModel = s.carModel; v.c1 = s.c1; v.c2 = s.c2; v.x = s.carX; v.y = s.carY; MarkCar(v, stars); }
+        if (cfg.usePartner && s.partner) mate = Clue{true, (uint32_t)s.partner, stars, cfg.partnerHours * 60.f, true};
     }
     void ClearClues() { for (auto& i : c) i.on = false; for (auto& i : k) i.on = false; mate.on = false; }
     // Um carro guardado na garagem volta como outro objeto: reconhece pelo modelo, pintura e lugar
@@ -210,7 +220,7 @@ struct Heat {
         if (in.stars > 0) {
             // Estrelas que sobraram da missao nao contam; se subirem depois dela, e crime novo
             if (prevStars == 0 || (missionChase && in.stars > prevStars && in.playing)) { maxStars = 0; caught = false; missionChase = false; }
-            if (in.stars > maxStars) { maxStars = in.stars; crimeX = in.x; crimeY = in.y; }
+            if (in.stars > maxStars) { maxStars = in.stars; crimeX = told ? toldX : in.x; crimeY = told ? toldY : in.y; }
             if (!in.playing) caught = true;
             if (missionChase) inZone = ZoneAt(in.x, in.y) != nullptr;
             if (cfg.useCar && !missionChase && sees && inCar && MarkCar(in, maxStars)) o.ev = EV_CAR_MARKED;
@@ -255,7 +265,7 @@ struct Heat {
         bool other = known[SEEN_CAR]; for (int i = 0; i < CLUES; i++) other = other || known[i];
         known[PARTNER] = mate.on && mate.sig == (uint32_t)in.partner && other; seen[PARTNER] = known[PARTNER] && sees;
         if (lookHold) lookHold--;
-        prevStars = in.stars;
+        told = false; prevStars = in.stars;
         return o;
     }
 };
@@ -375,6 +385,7 @@ struct CallInput {
     float bond;
     bool exists, dead; float dist; // so valem com ela no mapa
     bool ready, near_;             // ready: modelos carregados; near_: ja existe uma Denise do jogo por perto
+    bool hold;                     // mandada esperar, ou um dos dois do outro lado de uma porta: a distancia nao vale
 };
 enum CallAct { ACT_NONE, ACT_PHONE, ACT_HANGUP, ACT_SPAWN, ACT_JOIN, ACT_LEAVE, ACT_DELETE, ACT_FORGET };
 enum CallMsg { MSG_NONE, MSG_COMING, MSG_WITH, MSG_BYE, MSG_LOST, MSG_MISSION, MSG_HURT, MSG_NOT_YET, MSG_LOW, MSG_NO_PLACE, MSG_RESTING, MSG_NOT_NOW, MSG_BUSY };
@@ -420,7 +431,7 @@ struct Call {
             if (!in.playing) return End(ACT_LEAVE, MSG_NONE, in.ms);
             if (mission) return End(ACT_LEAVE, MSG_MISSION, in.ms);
             if (in.key) return End(ACT_LEAVE, MSG_BYE, in.ms);
-            if (in.dist <= cfg.leaveDist) far_ = false;
+            if (in.hold || in.dist <= cfg.leaveDist) far_ = false;
             else if (!far_) { far_ = true; farAt = in.ms; }
             else if (in.ms - farAt >= (in.outside ? 20000u : 180000u)) return End(ACT_LEAVE, MSG_LOST, in.ms); // em casa ou loja, ela espera
             if (!met && in.dist <= 8.f) { met = true; return {ACT_NONE, MSG_WITH}; }
@@ -487,8 +498,7 @@ struct Swap {
             if (in.ms - since < wait) break;
             if (!in.exists || in.dead) return To(CJ, SW_HERE, SM_CJ_DOWN, in.ms);
             if ((!in.ok || !in.otherOk) && in.ms - since < 3000) break;
-            if (!in.ok || !in.otherOk || in.dist > cfg.maxDist) return To(CJ, SW_HERE, SM_IS_CJ, in.ms);
-            return To(CJ, SW_CJ, SM_IS_CJ, in.ms);
+            return To(CJ, SW_CJ, SM_IS_CJ, in.ms); // de qualquer distancia, o CJ volta para onde ele esta
         }
         return {SW_NONE, SM_NONE};
     }
@@ -824,14 +834,15 @@ inline float FleePush(float speed, float before, float ahead) { return speed > 3
 
 // Parceiro a pe longe demais para o grupo do jogo: vem correndo ate chegar perto
 struct Fetch {
+    float from = 40.f, to = 15.f, close = 3.f; // a partir de quantos metros ela vem correndo, e ate quantos
     bool on, asked; uint32_t at, start; // asked: o jogador chamou; ela vem ate mais perto
     void Reset() { on = asked = false; at = start = 0; }
     void Ask(uint32_t ms) { on = asked = true; at = ms - 5000; start = ms; }
     enum Act { NONE, GO, NEAR_ };
     Act Step(uint32_t ms, bool can, float dist) {
         if (!can) { bool was = on; Reset(); return was ? NEAR_ : NONE; }
-        float stop = !asked ? 15.f : ms - start > 20000 ? 40.f : 8.f; // sem caminho ate aqui, o grupo cuida do resto
-        if (!on ? dist <= 40.f : dist > stop && ms - at < 5000) return NONE;
+        float stop = !asked ? to : ms - start > 20000 ? 40.f : close; // sem caminho ate aqui, o grupo cuida do resto
+        if (!on ? dist <= from : dist > stop && ms - at < 5000) return NONE;
         if (on && dist <= stop) { Reset(); return NEAR_; }
         on = true; at = ms; return GO;
     }
@@ -846,6 +857,31 @@ struct Lost {
         if (!on) { on = true; since = at = ms; x = px; y = py; return false; }
         if ((px - x) * (px - x) + (py - y) * (py - y) > 36.f) { at = ms; x = px; y = py; }
         return ms - at >= 6000 || (ms - since >= 15000 && std::fabs(pz - goalZ) > 4.f);
+    }
+};
+
+// O lugar do jogador no mapa da cidade. Dentro de uma loja ou casa, vale a porta: os interiores ficam em outras coordenadas, longe dali
+struct Street {
+    bool known; float x, y;
+    void Reset() { known = false; x = y = 0; }
+    // outside: na rua, sem estar passando por uma porta. Devolve false quando a porta ainda nao e conhecida
+    bool Step(bool outside, float px, float py) { if (outside) { known = true; x = px; y = py; } return known; }
+};
+
+// Portas: o interior fica em outro lugar do mapa, com outro numero de area. Quem estava perto quando o jogador entrou ou saiu passa junto.
+struct Doors {
+    bool on, near_, passed; uint32_t tryAt, since; int area;
+    void Reset() { on = near_ = passed = false; tryAt = since = 0; area = -1; }
+    // moving: o jogo ainda esta passando pela porta. free_: junto, a pe, sem ordem de esperar. Devolve true quando e hora de tentar traze-lo
+    bool Step(uint32_t ms, bool moving, int mine, int his, bool free_, float dist) {
+        if (area < 0) area = mine;
+        bool apart = mine != his || (passed && near_ && dist > 30.f); // de um interior para outro, o numero da area pode ser o mesmo
+        if (!free_) { near_ = on = passed = false; if (!moving) area = mine; return false; }
+        if (!moving && !apart) { area = mine; on = passed = false; near_ = dist < 40.f; return false; }
+        if (moving) { passed = true; return false; }
+        if (!on) { on = near_ || !mine; since = ms; tryAt = 0; if (!on) return false; } // longe na hora de entrar: espera do lado de fora, como antes. Na rua, quem ficou dentro sempre sai
+        if (tryAt && ms - tryAt < 300) return false;
+        tryAt = ms ? ms : 1; return true;
     }
 };
 
@@ -998,3 +1034,121 @@ inline int ParsePad(const char* s) {
     }
     return mask;
 }
+
+// Testemunhas: sem policial vendo, um crime so vira estrela se alguem viu e conseguiu ligar
+enum CrimeKind { CRIME_PASS, CRIME_SERIOUS, CRIME_MINOR }; // PASS: o jogo cuida como sempre; MINOR: conta, mas ninguem liga por isso
+static CrimeKind KindOf(int type) {
+    switch (type) {
+    case 2: case 4: case 6: case 10: case 12: case 13: case 15: case 16: case 17: case 18: case 20: return CRIME_SERIOUS; // ferir, atirar, roubar carro, atropelar, incendiar, explodir
+    case 7: case 8: case 9: case 21: case 22: return CRIME_MINOR; // sinal vermelho, batidas, velocidade, apontar a arma
+    default: return CRIME_PASS; // contra policiais, ou so o barulho do tiro
+    }
+}
+struct WitnessConfig { int on = 1; float range = 30.f, secFlee = 3.f, secCall = 8.f, secScare = 1.5f; int most = 3, unseen = 0; }; // unseen: 0 = nenhuma estrela, 1 = menos estrelas, 2 = como no jogo
+enum WitnessAct { WA_NONE, WA_CALL, WA_DONE, WA_QUIET, WA_DOWN, WA_AIM, WA_RUN };
+struct Witness {
+    enum { FREE, FLEE, CALL };
+    int st, ref; float t, scare; bool aimed; Saw saw;
+    // present: ainda existe no mapa. Quem fugiu para longe termina a ligacao
+    WitnessAct Step(const WitnessConfig& c, float dt, bool present, bool alive, bool aim, bool hurt) {
+        if (st == FREE) return WA_NONE;
+        if (present && !alive) { st = FREE; return WA_DOWN; }
+        if (hurt && st == CALL) t = 0; // apanhou: comeca a ligacao de novo
+        if (present && aim) { // com a arma apontada ninguem liga
+            scare += dt; if (scare >= c.secScare) { st = FREE; return WA_QUIET; }
+            if (!aimed) { aimed = true; return WA_AIM; }
+            return WA_NONE;
+        }
+        if (aimed) { aimed = false; return WA_RUN; }
+        scare -= dt / 2; if (scare < 0) scare = 0;
+        t += dt;
+        if (st == FLEE && t >= c.secFlee) { st = CALL; t = 0; return WA_CALL; }
+        if (st == CALL && t >= c.secCall) { st = FREE; return WA_DONE; }
+        return WA_NONE;
+    }
+};
+struct Crime { bool on; int type; uint32_t id; float x, y, z; bool care; uint32_t ms, look; int seen; }; // care: a policia quase nao liga; seen: bit n = a testemunha n viu
+struct CrimeList {
+    static const int MAX = 12;
+    static uint32_t Open(int type) { return type == 6 ? 4500 : 2000; } // por este tempo, quem se virar para o lugar ainda ve; no roubo de carro, o motorista precisa sair primeiro
+    Crime c[MAX];
+    void Reset() { for (auto& i : c) i = Crime(); }
+    Crime* Add(int type, uint32_t id, float x, float y, float z, bool care, uint32_t ms) { // repetido ou sem vaga: nada novo
+        Crime* f = nullptr;
+        for (auto& i : c) { if (i.on && i.type == type && i.id == id) return nullptr; if (!i.on && !f) f = &i; }
+        if (f) *f = Crime{true, type, id, x, y, z, care, ms, ms, 0};
+        return f;
+    }
+    void Leave(int who) { for (auto& i : c) if (i.on && i.seen) { i.seen &= ~(1 << who); if (!i.seen) i.on = false; } } // a ultima que viu se calou
+    int Of(int who) const { int m = 0; for (int i = 0; i < MAX; i++) if (c[i].on && (c[i].seen >> who & 1)) m |= 1 << i; return m; }
+};
+
+// Vem correndo e parou de andar: ha algo na frente. Primeiro escalar, depois dar a volta, depois as calcadas do jogo; so entao ela pode reaparecer perto
+struct Detour {
+    enum State { RUN, CLIMB, ROUND, NODES }; enum Act { NONE, TRY, AGAIN }; // TRY: escolher outra saida (Begin diz qual); AGAIN: voltar a correr ate o jogador
+    bool on; State st; uint32_t last, since, at, slideAt; float x, y, ax, ay, lx, ly, gain; int tries, all, still; // still: ordens seguidas sem sair do lugar
+    void Reset() { on = false; still = 0; st = RUN; last = since = at = slideAt = 0; x = y = ax = ay = lx = ly = gain = 0; tries = all = 0; }
+    void Begin(State s, uint32_t ms) { st = s; since = at = slideAt = ms; gain = 0; }
+    bool Tired() const { return on && (tries >= 6 || all >= 8); } // all: tentativas seguidas, mesmo andando de um lado para o outro
+    bool Jammed() const { return still >= 2 && still % 2 == 0; } // duas ordens e nem um passo: nao e um muro. Alguem encostado ou outra tarefa por cima da ordem
+    // task: ainda esta escalando; left: quanto falta para o ponto da volta
+    // gx, gy: o jogador. Correr sem chegar mais perto por 4 segundos (raspando num muro) tambem e estar presa
+    Act Step(uint32_t ms, bool coming, bool task, float px, float py, float left, float gx, float gy) {
+        if (!coming) { Reset(); return NONE; }
+        if (!on) { Reset(); on = true; at = slideAt = ms; x = ax = lx = px; y = ay = ly = py; return NONE; }
+        auto Far = [&](float fx, float fy, float d) { return (px - fx) * (px - fx) + (py - fy) * (py - fy) > d * d; };
+        float dx = gx - px, dy = gy - py, len = std::sqrt(dx * dx + dy * dy); if (len > .1f) gain += ((px - lx) * dx + (py - ly) * dy) / len;
+        lx = px; ly = py;
+        if (Far(ax, ay, 12.f)) { ax = px; ay = py; tries = 0; }
+        if (st == CLIMB) { if (ms - since < 700 || (task && ms - since < 7000)) return NONE; Begin(RUN, ms); x = px; y = py; return AGAIN; }
+        if ((st == ROUND && (left < 1.6f || ms - since > 6000)) || (st == NODES && ms - since > (len > 45.f ? 20000u : 9000u))) { Begin(RUN, ms); x = px; y = py; return AGAIN; }
+        bool slides = false;
+        if (st == RUN && ms - slideAt >= 4000) { slides = gain < 6.f && len > 12.f; slideAt = ms; gain = 0; }
+        if (Far(x, y, .8f)) { x = px; y = py; at = ms; still = 0; if (!slides) return NONE; }
+        if (!slides && ms - at < (still > 1 ? 1800u : 1000u)) return NONE; // depois de duas ordens sem efeito, mais tempo para a proxima
+        if (ms - last > 15000) all = 0;
+        at = last = ms; tries++; all++; still = slides ? 0 : still + 1; return TRY;
+    }
+};
+
+// Ficou para tras e o jogador foi de carro: pega um carro e vai atras
+struct HuntInput { uint32_t ms; bool can, feet, driver, player, seen, gone; float dist, speed, x, y, px, py; }; // driver: ela esta ao volante; player: o jogador esta num veiculo; speed: do jogador, em m/s; gone: o jogo ja tirou o chao de perto dela
+struct Hunt {
+    enum State { OFF, ENTER, DRIVE, LEAVE };
+    enum Act { NONE, FIND, GO, BACK, CLOSER, STOP, DONE, DROP }; // FIND: procurar carro (o resultado chega em Found); BACK: dar re; CLOSER: por o carro mais perto; DROP: largar tudo sem ordem
+    State st; uint32_t since, at, movedAt, wait; float x, y, gx, gy; int stuck;
+    void Reset() { st = OFF; since = at = movedAt = wait = 0; x = y = gx = gy = 0; stuck = 0; }
+    void Go(State s, uint32_t ms) { st = s; since = ms; at = 0; movedAt = ms; stuck = 0; }
+    void Found(bool yes, uint32_t ms) { if (yes) Go(ENTER, ms); else at = ms; }
+    Act Step(const HuntInput& in) {
+        if (!in.can) { bool was = st != OFF; Reset(); return was ? DROP : NONE; }
+        if (st == OFF) {
+            bool away = in.player && in.speed > 6.f; // numeros do autor do mod: 100 m se ele sai dirigindo, 200 m a pe
+            bool want = in.feet && (in.dist > (away ? 100.f : 200.f) || in.gone);
+            if (!want) { if (!since || !in.player || in.dist < 100.f) since = 0; return NONE; } // um semaforo no caminho nao recomeca a conta
+            if (!since) since = in.ms;
+            if (in.ms - since < 1500 || in.ms - at < 1500 || (wait && in.ms - wait < 6000)) return NONE;
+            return FIND;
+        }
+        if (st == ENTER) {
+            if (in.driver) { Go(DRIVE, in.ms); x = in.x; y = in.y; }
+            else if (in.ms - since > 14000 || (in.dist < 20.f && in.speed < 2.f)) { Reset(); wait = in.ms; return DONE; }
+            else return NONE;
+        }
+        if (st == DRIVE) {
+            if (!in.driver) { Reset(); wait = in.ms; return DONE; } // tiraram ela do carro
+            if (in.dist < 16.f && (in.speed < 3.f || !in.player)) { Go(LEAVE, in.ms); return STOP; }
+            float mx = in.x - x, my = in.y - y;
+            if (mx * mx + my * my > 9.f || (in.speed < 3.f && in.dist < 22.f)) { x = in.x; y = in.y; movedAt = in.ms; stuck = stuck > 0 && mx * mx + my * my > 400.f ? 0 : stuck; }
+            if (!in.seen && (in.dist > 170.f || stuck >= 3) && in.ms - since > 3000) { since = movedAt = in.ms; stuck = 0; at = 0; return CLOSER; }
+            if (in.ms - movedAt > 5000) { movedAt = in.ms; at = in.ms; stuck++; return BACK; }
+            float tx = in.px - gx, ty = in.py - gy;
+            if (!at || (in.ms - at > 1500 && tx * tx + ty * ty > 100.f) || in.ms - at > 6000) { at = in.ms; gx = in.px; gy = in.py; return GO; }
+            return NONE;
+        }
+        if (!in.driver || in.ms - since > 6000) { Reset(); return DONE; }
+        return NONE;
+    }
+    // Perto, acompanha; longe, corre
+    static float Speed(float dist, float target) { float v = dist > 70.f ? std::max(target + 14.f, 24.f) : dist > 30.f ? std::max(target + 6.f, 15.f) : target * .85f; return v < 10.f ? 10.f : v > 45.f ? 45.f : v; }
+};

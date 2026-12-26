@@ -1,10 +1,11 @@
-// HeatSA v1.1.15 - zona quente, Heat do veiculo e do personagem para GTA SA 1.0 US
+// HeatSA v1.2 - zona quente, Heat do veiculo e do personagem para GTA SA 1.0 US
 #include <windows.h>
 #include <cstdio>
 #include <cstdarg>
 #include <cstring>
 #include <initializer_list>
 #include "logic.h"
+#include "device.h"
 #include "icons.h"
 #include "texts.h"
 
@@ -109,14 +110,18 @@ static int Clock() { return Mem<uint8_t>(0xB70153) * 60 + Mem<uint8_t>(0xB70152)
 // O jogo descarta qualquer ajuda enquanto mostra o texto da oficina ou um titulo grande: o aviso espera a vez
 static char held[200]; static uint32_t heldAt;
 static bool HelpFree() { return !Mem<uint8_t>(0x96C014) && !Mem<uint8_t>(0xBAAEC0); }
+// Nos textos, o nome de um atalho vai como um sinal (ver HotKey::Label) e so vira tecla ou botao na hora de mostrar
+static void WithKeys(const char* t, char (&out)[256]);
+static char shown[256], shownRaw[200];
+static void ShowHelp(const char* t) { char b[256]; WithKeys(t, b); size_t n = 0; while (t[n] && n < sizeof shownRaw - 1) { shownRaw[n] = t[n]; n++; } shownRaw[n] = 0; memcpy(shown, b, sizeof shown); SetHelpMessage(b, true, false, false); }
 static void Help(const char* t) {
-    held[0] = 0; if (HelpFree()) { SetHelpMessage(t, true, false, false); return; }
+    held[0] = 0; if (HelpFree()) { ShowHelp(t); return; }
     snprintf(held, sizeof held, "%s", t); heldAt = Mem<uint32_t>(0xB7CB84);
 }
 static void HelpHeld(uint32_t now) {
     if (!held[0]) return;
     if (now - heldAt > 15000) { held[0] = 0; return; } // ja nao interessa, ou outro save foi carregado
-    if (HelpFree()) { Log("t=%u aviso que esperava: %.40s", now, held); SetHelpMessage(held, true, false, false); held[0] = 0; }
+    if (HelpFree()) { Log("t=%u aviso que esperava: %.40s", now, held); ShowHelp(held); held[0] = 0; }
 }
 static void Say(const char* t) { if (heat.cfg.showMessages) Help(t); }
 
@@ -183,9 +188,11 @@ static const int UZI = 28, UZI_MODEL = 352;
 // denise: a namorada que esta com o CJ, seja qual for; quem ela e fica em callD.who
 static int Model() { return MODEL[callD.who]; }
 static const char* Name() { return NAME[callD.who]; }
-struct HotKey { int key, pad; char name[48]; bool down, hit; int pad2; char name2[48]; const char* Label(bool usePad) { static char k[2]; k[0] = (char)key; return usePad && pad ? PadName(name) : k; } };
-static HotKey callKey = {'J', 0x84, "R3+ESQUERDA", false, false, 0, "NAO"}, swapKey = {'K', 0x88, "R3+DIREITA", false, false, 0, "NAO"},
-    loveKey = {'L', 0x81, "R3+CIMA", false, false, 0, "NAO"}, handsKey = {'O', 0x82, "R3+BAIXO", false, false, 0, "NAO"};
+struct HotKey { int key, pad; char name[48]; bool down, hit; int pad2; char name2[48]; char mark[2];
+    const char* Label() const { return mark; } // um sinal, que WithKeys troca
+    const char* Shown(bool usePad) const { static char k[2]; k[0] = (char)key; return usePad && pad ? PadName(name) : k; } };
+static HotKey callKey = {'J', 0x84, "R3+ESQUERDA", false, false, 0, "NAO", "\1"}, swapKey = {'K', 0x88, "R3+DIREITA", false, false, 0, "NAO", "\2"},
+    loveKey = {'L', 0x81, "R3+CIMA", false, false, 0, "NAO", "\3"}, handsKey = {'O', 0x82, "R3+BAIXO", false, false, 0, "NAO", "\4"};
 static bool callHold, loveTwice; static Press callPress; static Taps loveTaps; // segurar o botao de afastar: vai embora
 static Ride ride; static bool rideCan, rideAsk; // com a namorada: segurar o botao de entrar, perto do carro do CJ
 static uint8_t* PedOf(int h) { Pool* p = Mem<Pool*>(0xB74490); return p && h >= 0 && (h >> 8) < p->size && p->flags[h >> 8] == (h & 0xFF) ? p->obj + (h >> 8) * 0x7C4 : nullptr; }
@@ -233,6 +240,17 @@ static int MakePed(int type, int model, Place at, int weapon, int health) {
     return h;
 }
 static bool OnFeet(uint8_t* c);
+// Um pedestre comum da rua, vivo e a pe
+static bool Bystander(uint8_t* c) {
+    uintptr_t a = (uintptr_t)c; int st = Mem<int>(a + 0x530);
+    return Mem<uint8_t>(a + 0x484) == 1 && Mem<float>(a + 0x540) > 0.f && st != 54 && st != 55 && !CarOf(c) && Mem<void*>(a + 0x14);
+}
+// Os pontos de calcada sao os mesmos em que grupos de pedestres param para conversar: no meio deles, ela nao saia do lugar
+static bool Crowded(const Vec& v) {
+    Pool* p = Mem<Pool*>(0xB74490);
+    for (int i = 0; p && i < p->size; i++) if (!(p->flags[i] & 0x80)) { uint8_t* c = p->obj + i * 0x7C4; if (Bystander(c) && Dist(Pos(c), {v.x, v.y, v.z + 1.f}) < 3.f) return true; }
+    return false;
+}
 static bool SpawnDenise(uint8_t* ped) {
     if (!Loaded(Model()) || !Loaded(UZI_MODEL)) return false;
     Vec me = Pos(ped), at = {0, 0, 0}; bool found = false;
@@ -245,6 +263,7 @@ static bool SpawnDenise(uint8_t* ped) {
         Vec v = {c.Get<float>(0), c.Get<float>(1), c.Get<float>(2)}; float d = Dist(v, me);
         if (d < 15 || d > top || std::fabs(v.z - me.z) > step) continue;
         if (!pass && Cmd(0x00C2).F(v.x).F(v.y).F(v.z + 1).F(2).Run()) continue;
+        if (pass < 3 && Crowded(v)) continue;
         at = v; found = true; if (pass == 3) where = "rua";
     }
     if (!found && last == 5 && OnFeet(ped)) { float a = Heading(ped) / 57.29578f; at = {me.x + std::sin(a) * 2.f, me.y - std::cos(a) * 2.f, me.z - 1.f}; found = true; where = "atras do jogador"; }
@@ -261,8 +280,9 @@ static void Join(int who) {
     if (Cmd(0x06EE).I(who).I(group).Run()) return;
     Cmd(0x0940).I(group).I(1).Run(); Cmd(0x0631).I(group).I(who).Run();
 }
+static int HeistRules();
 static void DeniseJoin() { Join(denise); }
-static void HandsStop(const char* why);
+static void HandsStop(const char* why); static void HandsAgain(uint32_t now); static float HandsSide();
 static void DeniseLeave(bool now) {
     HandsStop("ela foi embora");
     uint8_t* d = PedOf(denise); if (!d) { denise = -1; return; }
@@ -275,7 +295,27 @@ static void DeniseLeave(bool now) {
 struct PadState { DWORD packet; WORD buttons; BYTE lt, rt; SHORT stick[4]; }; // XINPUT_STATE
 static DWORD (WINAPI* PadGet)(DWORD, PadState*); static bool padTried;
 static int padIndex = -1; static DWORD padScan; static bool padUsed; // padUsed: o jogo recebeu algo que so um controle manda
-static bool UsingPad() { return padIndex >= 0 || padUsed; }
+static bool HasPad() { return padIndex >= 0 || padUsed; }
+static Device device; static bool padActive; // device: o que esta em uso agora, para os avisos
+static bool UsingPad() { return device.pad; }
+static void WithKeys(const char* t, char (&out)[256]) {
+    size_t n = 0;
+    for (; *t && n < sizeof out - 1; t++) {
+        if (*t < 1 || *t > 4) { out[n++] = *t; continue; }
+        const HotKey* all[] = {&callKey, &swapKey, &loveKey, &handsKey};
+        for (const char* k = all[*t - 1]->Shown(UsingPad()); *k && n < sizeof out - 1; ) out[n++] = *k++;
+    }
+    out[n] = 0;
+}
+static void WatchDevice(bool front) { // logo depois de ler o controle
+    static DWORD at; static bool key; DWORD t = GetTickCount(); if (!front) return;
+    if (!at || t - at >= 40) { at = t ? t : 1; key = KeyInUse(); }
+    const int16_t* g = (const int16_t*)0xB73458; if (!key && !device.keyed && ((GameButtons(g) & 0xC0) || g[2] || g[3])) padUsed = true;
+    static bool first = true; bool changed = device.Step(t, key, padActive, GameInUse(g), padIndex >= 0);
+    static int told; if ((changed || first) && told < 40) { told++; Log("em uso: %s", device.pad ? "controle" : "teclado"); }
+    first = false; if (!changed) return;
+    char b[256]; WithKeys(shownRaw, b); if (ReplaceHelp(shown, b)) memcpy(shown, b, sizeof shown);
+}
 
 static int PadButtons() {
     if (!callKey.pad && !swapKey.pad && !loveKey.pad && !handsKey.pad && !callKey.pad2 && !swapKey.pad2 && !loveKey.pad2 && !handsKey.pad2) return 0;
@@ -286,7 +326,7 @@ static int PadButtons() {
         if (m) PadGet = reinterpret_cast<decltype(PadGet)>(reinterpret_cast<void*>(GetProcAddress(m, "XInputGetState")));
         Log(PadGet ? "ok: controle, atalhos %s, %s, %s e %s" : "sem XInput, atalhos %s, %s, %s e %s so pelo jogo", callKey.name, swapKey.name, loveKey.name, handsKey.name);
     }
-    int all = 0; static int loggedAs = -2;
+    int all = 0; static int loggedAs = -2; padActive = false;
     if (PadGet) { // soma os controles: com o Steam Link podem aparecer dois, e o primeiro pode ser o que esta parado
         static bool on[4]; DWORD t = GetTickCount(); bool scan = !padScan || t - padScan >= 3000; if (scan) padScan = t ? t : 1; // procurar controle desligado e lento
         int first = -1;
@@ -294,20 +334,20 @@ static int PadButtons() {
             PadState p = {}; if (!on[i] && !scan) continue;
             on[i] = !PadGet(i, &p); if (!on[i]) continue;
             if (first < 0) first = i;
+            if (PadInUse(p.buttons, p.lt, p.rt, p.stick)) padActive = true;
             all |= p.buttons | (p.lt > 100 ? PAD_LT : 0) | (p.rt > 100 ? PAD_RT : 0) | StickAsArrow(p.buttons, p.stick[2]);
         }
         padIndex = first;
     }
     // Controle de PS4 nao aparece no XInput: o GInput le direto e entrega ao jogo. Por isso valem tambem os botoes que o jogo recebeu
-    const int16_t* g = (const int16_t*)0xB73458; int own = GameButtons(g); all |= own;
-    if ((own & 0xC0) || g[2] || g[3]) padUsed = true;
+    const int16_t* g = (const int16_t*)0xB73458; all |= GameButtons(g);
     if (loggedAs != padIndex) { loggedAs = padIndex; Log(padIndex < 0 ? "controle: nenhum pelo XInput, valem os botoes que o jogo recebe" : "controle: XInput na posicao %d", padIndex); }
     return all;
 }
 static bool gunHit, exitHit, shockGave; static Shock shock; static Shock::Who company; // company: quem esta com o jogador
 static void PollKey() {
     DWORD pid = 0; HWND w = GetForegroundWindow(); if (w) GetWindowThreadProcessId(w, &pid);
-    bool front = pid == GetCurrentProcessId(); int pad = front ? PadButtons() : 0;
+    bool front = pid == GetCurrentProcessId(); int pad = front ? PadButtons() : 0; WatchDevice(front);
     static int padWas; int hits = pad & ~padWas; padWas = pad;
     static int seen; if ((hits & 0xE0) && seen < 60) { seen++; Log("controle: apertou %03X, no jogo %03X", pad, GameButtons((const int16_t*)0xB73458)); } // para achar a causa se um atalho nao responder
     if (menu.open) {
@@ -330,9 +370,9 @@ static void PollKey() {
     // A seta do atalho continua escondida do jogo ate ser solta, senao valeria como apertada de novo
     static int eaten; DWORD tick = GetTickCount(); uint8_t* me = FindPlayerPed(-1);
     if (pad & 0xA0) eaten |= pad & 0xF;
-    eaten &= pad; if (UsingPad()) for (int i = 0; i < 4; i++) if (eaten >> i & 1) Mem<int16_t>(game + 0x10 + i * 2) = 0;
+    eaten &= pad; if (HasPad()) for (int i = 0; i < 4; i++) if (eaten >> i & 1) Mem<int16_t>(game + 0x10 + i * 2) = 0;
     // O R3 so chega ao jogo quando nao e atalho (ver Shock)
-    if (me && UsingPad()) {
+    if (me && HasPad()) {
         bool r3 = pad & 0x80, inCar = CarOf(me) != nullptr, give = shock.Step(tick, r3, (pad & 0xF) != 0, inCar, company);
         if (r3 && !give) Mem<int16_t>(game + 0x26) = 0; else if (give && inCar) { if (!shockGave) Log("R3 entregue ao jogo no veiculo (bicos)"); Mem<int16_t>(game + 0x26) = 255; }
         shockGave = give && inCar;
@@ -364,6 +404,9 @@ static void LogDamage(uint32_t now, uint8_t* d, uint8_t* player, float dist, con
     who = handle; last = hp;
 }
 static bool Busy(); static void PickGirl(int g);
+static int AreaOf(uint8_t* c) { return Mem<uint8_t>((uintptr_t)c + 0x2F); }
+static bool SameArea(uint8_t* a, uint8_t* b) { return AreaOf(a) == AreaOf(b); }
+static bool Held(uint32_t now, uint8_t* ped, uint8_t* c);
 static void TickCall(uint32_t now, uint8_t* ped, bool playing, bool mission, int near_) {
     if (!callD.cfg.on) return;
     int date = Mem<int>(SCRIPT + 390 * 4); bool allowed = callD.st == Call::OFF && playing && !mission && !Mem<int>(0xB72914) && !(date & 0x22);
@@ -389,6 +432,7 @@ static void TickCall(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     in.exists = d && ModelOf(d) == deniseModel; int st = d ? Mem<int>((uintptr_t)d + 0x530) : 0;
     in.dead = in.exists && (Mem<float>((uintptr_t)d + 0x540) <= 0.f || st == 54 || st == 55);
     if (in.exists) { uint8_t *a = CarOf(d), *b = CarOf(ped); in.dist = a && a == b ? 0.f : Dist(Pos(a ? a : d), Pos(ped)); }
+    in.hold = in.exists && Held(now, ped, d);
     if (in.exists) LogDamage(now, d, ped, in.dist, Name(), denise);
     if (callD.st == Call::COMING) in.ready = Loaded(Model()) && Loaded(UZI_MODEL);
     int was = callD.st; CallOut o = callD.Step(in); int me = PedRef(ped); bool onFoot = !CarOf(ped);
@@ -396,7 +440,7 @@ static void TickCall(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     case ACT_PHONE:  if (onFoot) Cmd(0x0729).I(me).I(1).Run(); Cmd(0x0247).I(Model()).Run(); Cmd(0x0247).I(UZI_MODEL).Run(); break;
     case ACT_HANGUP: if (onFoot && playing) Cmd(0x0729).I(me).I(0).Run(); if (callD.st == Call::OFF) ReleaseModels(); break;
     case ACT_SPAWN:  if (SpawnDenise(ped)) { callD.SpawnResult(true, now); ReleaseModels(); DeniseJoin(); } break;
-    case ACT_JOIN:   if (in.dist < 45.f && !Busy()) DeniseJoin(); break;
+    case ACT_JOIN:   if (in.dist < 45.f && !Busy() && HeistRules() != denise) DeniseJoin(); break; // no carro de fuga ou cobrindo de longe, por ordem do mod de assaltos: no grupo, ela largaria tudo para seguir o jogador
     case ACT_LEAVE:  DeniseLeave(false); break;
     case ACT_DELETE: DeniseLeave(true); break;
     case ACT_FORGET:
@@ -407,7 +451,7 @@ static void TickCall(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     }
     if (o.msg || (o.act && o.act != ACT_JOIN && (o.act != ACT_SPAWN || denise >= 0))) Log("t=%u chamada: estado %d -> %d, acao %d, aviso %d, dist %.0f", now, was, callD.st, o.act, o.msg, in.dist);
     if (!o.msg) return;
-    char b[200]; const char *a = Name(), *k = callKey.Label(UsingPad()); int h = (callD.hurt[callD.who] + 59) / 60;
+    char b[200]; const char *a = Name(), *k = callKey.Label(); int h = (callD.hurt[callD.who] + 59) / 60;
     switch (o.msg) {
     case MSG_COMING:   snprintf(b, sizeof b, T("%s: ~g~ja estou indo~w~! Espere por perto."), a); break;
     case MSG_WITH:     snprintf(b, sizeof b, T("A ~g~%s~w~ chegou. ~y~%s~w~: ela espera; segurando, vai embora."), a, k); break;
@@ -487,8 +531,10 @@ static bool faded;
 static void Fade(bool in) { if (in && !faded) return; faded = !in; Cmd(0x016A).I(400).I(in).Run(); }
 
 // O parceiro: dirige com o jogador de passageiro, ou atira na policia da janela
-static Pilot pilot; static Fetch fetch_; static Lost lost; static Stay stay; static GetOff off; static uint32_t handsWant; /* pediu as maos com algo entre os dois: ela da a volta primeiro */ static float fleeBefore; static bool npcGun, playerGun; static uint32_t npcGunAt, playerGunAt;
-static void ForgetEscort() { pilot.Reset(); fetch_.Reset(); lost.Reset(); stay.Reset(); off.Reset(); handsWant = 0; fleeBefore = 0; npcGun = playerGun = gunHit = exitHit = false; npcGunAt = playerGunAt = 0; }
+static Pilot pilot; static Fetch fetch_; static Lost lost; static Stay stay; static uint32_t comeAt; // chamada no meio de um assalto: espera o outro mod soltar
+static GetOff off; static uint32_t handsWant; /* pediu as maos com algo entre os dois: ela da a volta primeiro */ static float fleeBefore; static bool npcGun, playerGun; static uint32_t npcGunAt, playerGunAt;
+static Hunt hunt; static Detour detour; static void HuntDrop(); static bool chaseOn = true, chaseCar = true;
+static void ForgetEscort() { HuntDrop(); detour.Reset(); pilot.Reset(); fetch_.Reset(); lost.Reset(); stay.Reset(); off.Reset(); handsWant = 0; fleeBefore = 0; npcGun = playerGun = gunHit = exitHit = false; npcGunAt = playerGunAt = 0; }
 
 // Carro em chamas
 static Fire fire; static int fireRef = -1; static uint32_t aiDroveAt; static float carLife;
@@ -615,7 +661,7 @@ static Place Beside(const Place& p) { // um lugar para a Denise perto do jogador
 static void ToCj(uint8_t* ped, uint32_t now, bool swap, bool withHer) {
     HandsStop("troca"); const bool asked = swap; int me = PedRef(ped); uint8_t* c = PedOf(cjPed);
     Place mine = PlaceOf(ped), his = c ? PlaceOf(c) : mine;
-    if (!c) swap = false; else if (mine.car && mine.car == his.car) swap = true; // no mesmo carro, o CJ sempre fica com o banco dele
+    if (!c || (swap && !his.car && his.pos.z < -20.f)) swap = false; else if (mine.car && mine.car == his.car) swap = true; // no mesmo carro, o CJ sempre fica com o banco dele
     const Place to = swap ? his : mine;
     float full = Mem<float>((uintptr_t)ped + 0x544); if (full < 50.f) full = 100.f;
     float life = Mem<float>((uintptr_t)ped + 0x540) / full, left = c && cj.npcHealth > 0 ? Mem<float>((uintptr_t)c + 0x540) / cj.npcHealth : 1.f;
@@ -718,10 +764,51 @@ static bool SpotNear(uint8_t* ped, Vec& out) {
     }
     return false;
 }
+// Lojas, casas e restaurantes. Em algumas portas o jogo ja leva o grupo; nas outras, e com as maos dadas (fora do grupo), quem leva e o mod
+static Street street; static bool doorsOn = true; static Doors doors; static int doorGun;
+static bool SpotBeside(uint8_t* ped, float side, Vec& out) {
+    Vec me = Pos(ped); float a = Heading(ped) / 57.29578f; static const float turn[] = {1.5708f, -1.5708f, 2.4f, -2.4f, 3.1416f, .8f, -.8f, 0};
+    for (float d : {.9f, 1.3f, 1.8f}) for (float t : turn) {
+        float w = a - t * side; Vec v = {me.x - std::sin(w) * d, me.y + std::cos(w) * d, me.z}, low = {v.x, v.y, v.z - 1.8f};
+        if (!((bool (__cdecl*)(const Vec*, const Vec*))0x43EA90)(&me, &v)) continue;              // o mesmo teste que o jogo usa para o grupo
+        if (LineOfSightClear(&v, &low, true, false, false, true, false, false, false)) continue; // sem chao
+        out = v; return true;
+    }
+    return false;
+}
+// A distancia entre os dois nao vale: ela espera, vem de longe, ou ha uma porta no meio. Ao sair de uma loja, o jogador ainda esta por um instante nas coordenadas do interior
+static bool Held(uint32_t now, uint8_t* ped, uint8_t* c) {
+    return stay.st || !SameArea(ped, c) || Mem<void*>(0x96A7D4) || AreaOf(ped) != Mem<int>(0xB72914) || (fetch_.on && fetch_.asked && now - fetch_.start < 60000) || hunt.st;
+}
+static void TickDoors(uint32_t now, uint8_t* ped, bool playing, bool mission) {
+    int h = swap_.Active() ? cjPed : denise; uint8_t* c = PedOf(h); if (!c || !doorsOn) { doors.Reset(); doorGun = 0; return; }
+    bool with = playing && !mission && callD.st == Call::WITH && !CarOf(ped) && !CarOf(c) && Mem<float>((uintptr_t)c + 0x540) > 0.f && !stay.st && HeistRules() != h && !fire.Active() && !glide.on;
+    int mine = AreaOf(ped), his = AreaOf(c); bool moving = Mem<void*>(0x96A7D4) || mine != Mem<int>(0xB72914); float dist = Dist(Pos(ped), Pos(c));
+    if (!moving && mine == his && mine != doors.area && doors.near_) Log("t=%u porta: o jogo ja trouxe o parceiro, area %d", now, mine);
+    if (!doors.Step(now, moving, mine, his, with, dist)) return;
+    Vec at; if (!SpotBeside(ped, love.on ? HandsSide() : 1.f, at)) { static uint32_t told; if (now - told > 5000) { told = now; Log("t=%u porta: sem lugar livre ao lado do jogador, area %d", now, mine); } return; }
+    uint8_t* mind = Mem<uint8_t*>((uintptr_t)c + 0x47C); Cmd(0x06C9).I(h).Run();
+    ((void (__thiscall*)(void*, float, float, float, bool))Mem<void*>(Mem<uintptr_t>((uintptr_t)c) + 0x38))(c, at.x, at.y, at.z, false); // o que o jogo faz com o grupo (0x43F1F0): mudar de lugar, esquecer a ordem antiga e trocar de area
+    if (mind) ((void (__thiscall*)(void*, bool))0x601640)(mind, false);
+    Mem<uint8_t>((uintptr_t)c + 0x2F) = (uint8_t)mine; Mem<void*>((uintptr_t)c + 0x78C) = Mem<void*>((uintptr_t)ped + 0x78C);
+    Cmd(0x0173).I(h).F(Heading(ped)).Run(); fetch_.Reset(); lost.Reset();
+    // Dentro, a arma fica guardada; na saida ela volta para a mao
+    if (mine) { int s = Mem<uint8_t>((uintptr_t)c + 0x718), gun = s > 0 && s < 13 ? Mem<int>((uintptr_t)c + 0x5A0 + s * 0x1C) : 0; if (gun > 0) doorGun = gun; Unarm(h); }
+    else { if (doorGun > 0 && !love.on) Cmd(0x01B9).I(h).I(doorGun).Run(); doorGun = 0; }
+    doors.area = mine; if (love.on) HandsAgain(now); else Join(h);
+    Log("t=%u porta: parceiro veio junto, area %d -> %d, de %.0f m, %u ms depois", now, his, mine, dist, now - doors.since);
+}
+// O mod de assaltos diz quem esta sob ordens dele agora (referencia do pedestre, ou -1). Enquanto for ela, a HeatSA nao manda nada
+static int HeistRules() {
+    static int (__cdecl* orders)(); static uint32_t asked; uint32_t t = GetTickCount();
+    if (!orders && (!asked || t - asked > 5000)) { asked = t ? t : 1; if (HMODULE m = GetModuleHandleA("HeistSA.asi")) orders = reinterpret_cast<int (__cdecl*)()>(reinterpret_cast<void*>(GetProcAddress(m, "HeistOrders"))); }
+    return orders ? orders() : -1;
+}
+#include "chase.h"
 static void TickEscort(uint32_t now, uint8_t* ped, bool playing, int stars) {
     int h = swap_.Active() ? cjPed : denise; uint8_t* c = PedOf(h); uint8_t* car = CarOf(ped);
     bool shoot = gunHit, leave = exitHit; gunHit = exitHit = false;
-    if (!c || !playing || Mem<float>((uintptr_t)c + 0x540) <= 0.f) { if (pilot.mode || npcGun || fetch_.on) { pilot.Reset(); fetch_.Reset(); npcGun = false; } c = nullptr; }
+    if (!c || !playing || Mem<float>((uintptr_t)c + 0x540) <= 0.f) { if (pilot.mode || npcGun || fetch_.on) { pilot.Reset(); fetch_.Reset(); npcGun = false; } HuntDrop(); detour.Reset(); c = nullptr; }
     TickFire(now, ped, h, c, playing); car = CarOf(ped);
     Place me = PlaceOf(ped);
     if (c && !fire.Active()) {
@@ -756,16 +843,25 @@ static void TickEscort(uint32_t now, uint8_t* ped, bool playing, int stars) {
         if (down == GetOff::ORDER) { npcGun = false; Cmd(0x06C9).I(h).Run(); Cmd(0x0633).I(h).Run(); Log("t=%u parceiro desce do carro tambem", now); } // no grupo, a ordem de descer nao valia
         else if (down == GetOff::OUT_) { Log("t=%u parceiro desceu", now); if (!pilot.mode && !npcGun) Join(h); }
         else if (down == GetOff::CANCEL && !in.driving) Cmd(0x0687).I(h).Run(); // o jogador voltou para o carro
-        float far_ = Dist(Pos(c), Pos(car ? car : ped)); Fetch::Act go = fetch_.Step(now, !it.car && !npcGun && !pilot.mode && !love.on && !stay.st, far_);
-        if (go == Fetch::GO) { { Vec a = Pos(c), b = Pos(ped); Log("t=%u parceiro longe, vem correndo: %.0f m, de %.0f,%.0f,%.0f ate %.0f,%.0f,%.0f", now, far_, a.x, a.y, a.z, b.x, b.y, b.z); } Cmd(0x06C9).I(h).Run(); Cmd(0x05D9).I(h).I(PedRef(ped)).I(20000).F(6).Run(); }
+        float far_ = Dist(Pos(c), Pos(car ? car : ped)); bool free_ = !npcGun && !pilot.mode && !love.on && !stay.st && !comeAt && !off.on && SameArea(ped, c), ruled = !it.car && Ruled(h);
+        if (ruled) { fetch_.Reset(); detour.Reset(); } // outro mod ou missao mandou ela atirar ou mirar: sem mexer
+        TickHunt(now, ped, h, c, free_ && !ruled && !(swap_.Active() && cjStays), far_); it = PlaceOf(c);
+        fetch_.from = Rush(now, ped, c, far_, stars); fetch_.to = chaseOn ? 8.f : 15.f;
+        fetch_.close = CarOf(ped) ? 8.f : 3.f; Fetch::Act go = fetch_.Step(now, !it.car && free_ && !ruled && !hunt.st, far_);
+        if (detour.st != Detour::RUN && go == Fetch::GO) go = Fetch::NONE; // no meio de um muro ou de uma volta
+        if (go == Fetch::GO) { { Vec a = Pos(c), b = Pos(ped); Log("t=%u parceiro longe, vem correndo: %.0f m, de %.0f,%.0f,%.0f ate %.0f,%.0f,%.0f", now, far_, a.x, a.y, a.z, b.x, b.y, b.z); } Cmd(0x06C9).I(h).Run(); Cmd(0x05D9).I(h).I(PedRef(ped)).I(20000).F(fetch_.asked && !CarOf(ped) ? 2 : 6).Run(); }
         else if (go == Fetch::NEAR_ && !it.car) { Log("t=%u parceiro voltou: %.0f m", now, far_); Cmd(0x0687).I(h).Run(); } // volta para o grupo no proximo segundo
+        TickDetour(now, ped, h, c, fetch_.on && !it.car, far_, stars);
         // Preso em outro piso (a garagem da policia, por exemplo): o caminho do jogo e em linha reta e nunca chega
         Vec from = Pos(c), at;
-        if (lost.Step(now, fetch_.on && !it.car && OnFeet(c) && (OnFeet(ped) || (car && in.speed < 2.f)), far_, from.x, from.y, from.z, Pos(ped).z)
+        bool distant = fetch_.on && fetch_.asked && !it.car && far_ > callD.cfg.leaveDist && now - fetch_.start > (chaseOn && chaseCar ? 15000u : 4000u); // primeiro tenta vir de carro. Esperava longe demais para vir correndo
+        bool lost_ = lost.Step(now, fetch_.on && !it.car && OnFeet(c) && (OnFeet(ped) || (car && in.speed < 2.f)), far_, from.x, from.y, from.z, Pos(ped).z);
+        if (chaseOn) lost_ = (lost_ && detour.tries >= 4) || (detour.Tired() && fetch_.on && far_ > 9.f && !it.car && OnFeet(c) && OnFeet(ped)); // antes, tenta escalar e dar a volta
+        if ((lost_ || distant)
             && !(Cmd(0x00C2).F(from.x).F(from.y).F(from.z).F(1.5f).Run() && Clear(Pos(ped), from)) && SpotNear(ped, at)) { // nunca some a vista do jogador
             Log("t=%u parceiro preso a %.0f m, em %.0f,%.0f,%.0f: chega em %.0f,%.0f,%.0f", now, far_, from.x, from.y, from.z, at.x, at.y, at.z);
             SaveCars keep(at); Cmd(0x06C9).I(h).Run(); Cmd(0x00A1).I(h).F(at.x).F(at.y).F(at.z - 1.f).Run(); // o jogo soma 1 metro
-            fetch_.Reset(); lost.Reset(); Cmd(0x0687).I(h).Run();
+            fetch_.Reset(); lost.Reset(); detour.Reset(); Cmd(0x0687).I(h).Run();
         }
         // Parceiro no banco do passageiro, com a policia atras
         const bool ace = perks.cfg.on && callD.who == 0 && !swap_.Active(); // a Denise atira melhor
@@ -804,7 +900,8 @@ static bool NearSave(const Vec& p) {
 }
 static float MetersPerSecond(uint8_t* c) { const float* v = (const float*)(c + 0x44); return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * 50.f; } // m/s
 #include "romance.h"
-static bool Busy() { return love.on || InScene() || pilot.mode != PI_NONE || npcGun || fetch_.on || stay.st || off.on || handsWant || fire.Active(); } // dirigindo, atirando ou fugindo do fogo: fora do grupo por enquanto
+#include "witness.h"
+static bool Busy() { return love.on || InScene() || pilot.mode != PI_NONE || npcGun || fetch_.on || hunt.st || stay.st || off.on || handsWant || fire.Active(); } // dirigindo, atirando ou fugindo do fogo: fora do grupo por enquanto
 static uint32_t swapAsk; // pedido de troca esperando os dois se firmarem no chao ou no banco
 static void ForgetSwap() { swapAsk = 0; keptRef = -1; swap_.Reset(); otherHeat.Reset(); for (Heat& h : girlHeat) h.Reset(); cjPed = -1; needBuild = cjStays = rideCan = rideAsk = false; faded = false; GlideStop(); ForgetEscort(); fire.Reset(); fireRef = -1; aiDroveAt = 0; ForgetLove(); }
 static void TickSwap(uint32_t now, uint8_t* ped, bool playing, bool mission, int stars) {
@@ -841,14 +938,14 @@ static void TickSwap(uint32_t now, uint8_t* ped, bool playing, bool mission, int
     if (move && r.msg != SM_NOT_NOW) GlideStart(ped);
     if (r.act && r.act != SW_JOIN && r.act != SW_FADE) Log("troca feita: modelo do jogador %d", Mem<uint16_t>((uintptr_t)ped + 0x22));
     if (!r.msg) return;
-    char b[200]; const char* k = swapKey.Label(UsingPad());
+    char b[200]; const char* k = swapKey.Label();
     switch (r.msg) {
     case SM_IS_DENISE:
         if (o && CarOf(ped) && PlaceOf(ped).seat >= 0 && PedOf(cjPed) && CarOf(PedOf(cjPed)) == CarOf(ped)) snprintf(b, sizeof b, T("O CJ dirige e voce atira da janela. ~y~%s~w~ volta para ele."), k);
         else snprintf(b, sizeof b, T("Voce e a ~g~%s~w~. ~y~%s~w~ volta para o CJ."), Name(), k);
         break;
     case SM_IS_CJ:      return; // a camera ja mostrou
-    case SM_CALL_FIRST: snprintf(b, sizeof b, T("Chame uma namorada primeiro, com ~y~%s~w~."), handsKey.Label(UsingPad())); break;
+    case SM_CALL_FIRST: snprintf(b, sizeof b, T("Chame uma namorada primeiro, com ~y~%s~w~."), handsKey.Label()); break;
     case SM_LOW:        snprintf(b, sizeof b, T("Para jogar com a %s o vinculo precisa ser %d. Agora: ~r~%d~w~."), Name(), swap_.cfg.minBond, (int)(in.bond + .5f)); break;
     case SM_VEHICLE:    snprintf(b, sizeof b, T("Neste veiculo nao da para trocar.")); break;
     case SM_FOOT:       snprintf(b, sizeof b, T("Para trocar, os dois precisam estar no chao ou sentados no carro.")); break;
@@ -886,21 +983,28 @@ static void TickStay(uint32_t now, uint8_t* ped, bool playing, bool mission) {
         call = his ? his != CarOf(ped) : in.dist > 6.f || (stay.st && (stars || CarOf(ped) || !love.cfg.hands || (AnyBond() && bonds[callD.who].s.value < love.cfg.minHands)));
         if (call) handsKey.hit = false;
     }
+    if (comeAt && (HeistRules() != h || now - comeAt > 1500)) { comeAt = 0; if (c && in.dist > 8.f && callD.st == Call::WITH && !stay.st) fetch_.Ask(now); }
+    static bool ruled; bool was = ruled, over = false; ruled = h >= 0 && HeistRules() == h;
+    if (was && !ruled && stay.st && playing && !mission && c && SameArea(ped, c)) { over = call = true; Log("t=%u assalto: a ajuda dela acabou, vem", now); } // ajudou na fuga: nao fica esperando na porta
     in.ms = now; in.key = key; in.call = call; in.with = callD.st == Call::WITH && c && Life(c) > 0.f && !fire.Active(); in.can = playing && !mission && !glide.on;
-    if (c) { in.feet = OnFeet(c); in.inCar = CarOf(c) != nullptr; in.hurt = Life(c) < life - .5f; life = Life(c); in.toGoal = Flat(Pos(c), goal); }
+    if (c) { in.feet = OnFeet(c); in.inCar = CarOf(c) != nullptr; in.hurt = !ruled && Life(c) < life - .5f; life = Life(c); in.toGoal = Flat(Pos(c), goal); }
     StayOut o = stay.Step(in); const char* who = swap_.Active() ? T("O CJ") : Name(); const char* the = swap_.Active() ? "" : T("A "); char b[120];
     switch (o.act) {
     case ST_AWAY:
         if (love.on || handsAt) HandsStop("ela vai esperar");
         fetch_.Reset(); goal = in.dist > 10.f ? Pos(c) : AwayPoint(Pos(ped), Pos(c), Mem<float>((uintptr_t)ped + 0x558));
+        if (ruled) { goal = Pos(c); break; } // sob ordens do mod de assaltos, so fica marcado que ela espera: quem manda nela e ele
         Cmd(0x06C9).I(h).Run(); // no grupo, ela voltaria a seguir
         Cmd(0x05D3).I(h).F(goal.x).F(goal.y).F(goal.z).I(4).I(-1).Run(); break;
     case ST_STAND: {
+        if (ruled) break;
         Cmd(0x05BA).I(h).I(600000).Run(); Vec me = Pos(ped), it = Pos(c);
         Mem<float>((uintptr_t)c + 0x55C) = std::atan2(it.x - me.x, me.y - it.y); break; } // de frente para o jogador
     case ST_COME:
-        cjStays = false; if (in.inCar) off.Ask(now);
-        else if (in.dist > 8.f) fetch_.Ask(now);
+        cjStays = false; if (!SameArea(ped, c)) doors.near_ = true; // chamada do outro lado da porta: passa por ela
+        if (ruled && !in.inCar) { comeAt = now ? now : 1; Join(h); } // a chamada vence: no grupo, o mod de assaltos para as ordens dele e ela vem em seguida
+        else if (in.inCar) { if (!DrivesAfter(c, CarOf(ped), in.dist) || AreaOf(ped)) off.Ask(now); }
+        else if (in.dist > (CarOf(ped) ? 8.f : 5.f)) fetch_.Ask(now); // a pe, ela para ao lado; antes, entre 6 e 8 m a chamada nao fazia nada
         else { Cmd(0x0687).I(h).Run(); Join(h); }
         break;
     default: break;
@@ -909,15 +1013,29 @@ static void TickStay(uint32_t now, uint8_t* ped, bool playing, bool mission) {
     switch (o.msg) {
     case SY_NONE: return;
     case SY_WAIT: snprintf(b, sizeof b, T("%s%s vai esperar aqui."), the, who); break;
-    case SY_COME: snprintf(b, sizeof b, T("%s%s esta vindo."), the, who); break;
+    case SY_COME: if (over) return; snprintf(b, sizeof b, T("%s%s esta vindo."), the, who); break;
     case SY_HURT: snprintf(b, sizeof b, swap_.Active() ? T("%s%s foi ~r~atacado~w~ e esta voltando.") : T("%s%s foi ~r~atacada~w~ e esta voltando."), the, who); break;
     case SY_CAR:
         if (CarOf(ped) == CarOf(c)) snprintf(b, sizeof b, T("Dentro do carro nao da para afastar.")); // so a pe
-        else snprintf(b, sizeof b, T("%s%s ja espera no carro. ~y~%s~w~ chama."), the, who, handsKey.Label(UsingPad()));
+        else snprintf(b, sizeof b, T("%s%s ja espera no carro. ~y~%s~w~ chama."), the, who, handsKey.Label());
         break;
     default:      snprintf(b, sizeof b, T("Agora nao da.")); break;
     }
     Say(b);
+}
+
+// Longe do jogador, ou com ele dentro de uma loja, o jogo tira o chao da rua da memoria: quem espera caia no vazio e reaparecia em outro
+// ponto da cidade (0x565CB0). Ela fica parada no ar ate haver chao de novo
+static void HoldStill(int h, bool on) { if (PedOf(h)) Cmd(0x04D7).I(h).I(on).Run(); frozen = on ? h : -1; }
+static void TickHold(uint32_t now, uint8_t* ped) {
+    static uint32_t nearAt; int h = Mate(); uint8_t* c = PedOf(h);
+    if (frozen >= 0 && (frozen != h || !c || CarOf(c) || callD.st != Call::WITH)) { HoldStill(frozen, false); Log("t=%u espera: solta", now); }
+    if (!c || CarOf(c) || callD.st != Call::WITH) return;
+    Vec v = Pos(c), low = {v.x, v.y, v.z - 3.f}; bool away = !SameArea(ped, c) || Mem<void*>(0x96A7D4) || Dist(v, Pos(CarOf(ped) ? CarOf(ped) : ped)) > 160.f;
+    if (frozen < 0) { if (away && (stay.st || HeistRules() == h || (chaseOn && !hunt.st && SameArea(ped, c) && !Mem<void*>(0x96A7D4) && !GroundAt(v, 4.f)))) { HoldStill(h, true); nearAt = 0; Log("t=%u espera: presa no lugar, %.0f,%.0f,%.0f", now, v.x, v.y, v.z); } return; }
+    if (away) { nearAt = 0; return; }
+    if (!nearAt) nearAt = now ? now : 1;
+    if (now - nearAt > 5000 || !LineOfSightClear(&v, &low, true, false, false, true, false, false, false)) { HoldStill(h, false); Log("t=%u espera: solta em %.0f,%.0f,%.0f, %u ms", now, v.x, v.y, v.z, now - nearAt); }
 }
 
 static void TickPerks(uint32_t now, uint8_t* ped, int girl, bool playing, int stars) {
@@ -964,9 +1082,9 @@ static void Tick() {
             if (loaded.extra.Valid(loaded.heat)) { heat.mate = loaded.extra.mate; heat.mate.chase = false; heat.DropDisabled(); bonds[0].Restore(loaded.extra.bond, loaded.heat.ms); }
             if (loaded.others.Valid(loaded.heat)) for (int g = 1; g < GIRLS; g++) bonds[g].Restore(loaded.others.bond[g - 1], loaded.heat.ms);
         } else heat.Reset();
-        pendingLoad = 0; lastPed = ped; lastStep = 0;
+        pendingLoad = 0; lastPed = ped; lastStep = 0; street.Reset();
     }
-    if (ped != lastPed) { heat.Reset(); ForgetGirls(); lastPed = ped; lastStep = 0; }
+    if (ped != lastPed) { heat.Reset(); ForgetGirls(); lastPed = ped; lastStep = 0; street.Reset(); }
     uint32_t now = Mem<uint32_t>(0xB7CB84);
     if (lastStep && now >= lastStep && now - lastStep < 250 && !swapKey.hit && !callKey.hit && !callHold && !loveTwice && !rideAsk && !loveKey.hit && !handsKey.hit) return; // um atalho nao espera
     if (!lastStep) Log("jogo rodando, t=%u", now);
@@ -981,7 +1099,9 @@ static void Tick() {
     in.playing = Mem<uint8_t>(0xB7CD98 + 0xDC) == 0 && Mem<float>((uintptr_t)ped + 0x540) > 0.f;
     in.mission = IsOnMission() || Mem<uint8_t>(0xB5F851);
     in.blocked = in.mission || Mem<int>(0xB72914) != 0 || (Mem<uint8_t>((uintptr_t)wanted + 0x1E) & 7);
-    in.x = p.x; in.y = p.y; in.carRef = -1;
+    bool street_ = !Mem<int>(0xB72914) && !Mem<uint8_t>((uintptr_t)ped + 0x2F) && !Mem<void*>(0x96A7D4);
+    if (!street.Step(street_, p.x, p.y)) { Vec o = p; ((void (__cdecl*)(Vec*))0x43F150)(&o); street.x = o.x; street.y = o.y; } // ja comecou dentro: o jogo sabe a porta por onde entrou
+    in.x = street.x; in.y = street.y; in.carRef = -1;
     if (car) {
         uintptr_t v = (uintptr_t)car; in.carRef = VehicleRef(car); in.carModel = Mem<uint16_t>(v + 0x22);
         in.c1 = Mem<uint8_t>(v + 0x434); in.c2 = Mem<uint8_t>(v + 0x435);
@@ -996,7 +1116,7 @@ static void Tick() {
     int near_ = in.mission || !(heat.cfg.usePartner || AnyBond() || callD.cfg.on) ? 0 : !swap_.Active() ? GirlsNear(ped) : CjNear(ped) ? 1 << callD.who : 0;
     int first = callD.st == Call::WITH && (near_ >> callD.who & 1) ? callD.who : near_ ? __builtin_ctz(near_) : -1;
     in.partner = first < 0 ? 0 : swap_.Active() ? 7 : 1 + first;
-    if (perks.cfg.on && first == 3) in.cool = perks.cfg.cool;
+    lastPartner = in.partner; if (perks.cfg.on && first == 3) in.cool = perks.cfg.cool;
     bool busy = InScene(); if (busy) callKey.hit = callHold = swapKey.hit = false; // durante o beijo e o jantar, o resto espera
     TickBond(now, in.playing ? near_ : 0, in.mission || busy);
     if (callD.st == Call::OFF && swap_.st == Swap::CJ && handsKey.hit) { callKey.hit = true; handsKey.hit = false; } // sem ninguem junto, chamar abre a lista
@@ -1005,6 +1125,8 @@ static void Tick() {
     KeepCar(ped, PedOf(swap_.Active() ? cjPed : denise)); company = swap_.Active() ? Shock::GIRL : callD.st == Call::WITH ? Shock::COMPANY : Shock::ALONE;
     if (swap_.Active() != was) stay.Reset(); // quem esperava agora e o jogador
     if (callD.cfg.on && !busy) TickStay(now, ped, in.playing, in.mission); else callKey.hit = callHold = false;
+    TickHold(now, ped);
+    if (!busy) TickDoors(now, ped, in.playing, in.mission);
     if ((callD.cfg.on || swap_.cfg.on) && !in.mission && !busy) TickEscort(now, ped, in.playing, in.stars);
     if (swap_.Active() != was) return; // o resto usa a posicao, a roupa e as armas de antes da troca
     if (callD.cfg.on) TickLove(now, ped, in.playing, in.mission, in.stars); else loveKey.hit = handsKey.hit = loveTwice = false;
@@ -1056,18 +1178,18 @@ static void DrawBar() {
 
 // Icones: criados na memoria a partir de icons.h, sem mexer no hud.txd
 struct Image { int flags, width, height, depth, stride; uint8_t* pixels; void* palette; };
-static void* icon[ICONS]; static void* dot; static int iconState; // 0 = falta criar, 1 = prontos, -1 = falhou
+static void* icon[ICONS]; static void *dot, *phoneIcon; static int iconState; // 0 = falta criar, 1 = prontos, -1 = falhou
 // Uma bolinha branca com borda preta; a cor vem na hora de desenhar
 static void DotPixel(int x, int y, uint8_t* q) {
     float a = x + .5f - ICON_SIZE / 2.f, b = y + .5f - ICON_SIZE / 2.f, r = std::sqrt(a * a + b * b) / (ICON_SIZE / 2.f);
     float in = (.70f - r) * 16, out = (.96f - r) * 16; q[0] = in <= 0 ? 0 : in >= 1 ? 255 : (uint8_t)(255 * in); q[1] = out <= 0 ? 0 : out >= 1 ? 255 : (uint8_t)(255 * out);
 }
-static void* MakeTexture(int n) { // n = ICONS: a bolinha
+static void* MakeTexture(int n) { // n = ICONS: a bolinha; ICONS + 1: o telefone
     Image* im = ((Image* (__cdecl*)(int, int, int))0x8026E0)(ICON_SIZE, ICON_SIZE, 32);
     if (!im || !((Image* (__cdecl*)(Image*))0x8027A0)(im)) { Log("ERRO: imagem do icone %d", n); return nullptr; }
     for (int y = 0; y < ICON_SIZE; y++) for (int x = 0; x < ICON_SIZE; x++) {
         uint8_t* p = im->pixels + y * im->stride + x * 4; uint8_t q[2];
-        if (n < ICONS) { q[0] = ICON_DATA[n][y * ICON_SIZE + x][0]; q[1] = ICON_DATA[n][y * ICON_SIZE + x][1]; } else DotPixel(x, y, q);
+        if (n < ICONS) { q[0] = ICON_DATA[n][y * ICON_SIZE + x][0]; q[1] = ICON_DATA[n][y * ICON_SIZE + x][1]; } else if (n == ICONS) DotPixel(x, y, q); else PhonePixel(x, y, q);
         p[0] = p[1] = p[2] = q[0]; p[3] = q[1];
     }
     int w, h, d, f; void* ras = nullptr;
@@ -1082,7 +1204,7 @@ static void* MakeTexture(int n) { // n = ICONS: a bolinha
 static bool Icons() {
     if (iconState) return iconState > 0;
     iconState = -1; for (int n = 0; n < ICONS; n++) if (!(icon[n] = MakeTexture(n))) return false;
-    if (!(dot = MakeTexture(ICONS))) return false;
+    if (!(dot = MakeTexture(ICONS)) || !(phoneIcon = MakeTexture(ICONS + 1))) return false;
     iconState = 1; Log("ok: icones"); return true;
 }
 // Estado de desenho para figuras com transparencia; devolve o do jogo no fim
@@ -1099,18 +1221,39 @@ static void DrawTexture(void** t, float left, float top, float size, const uint8
 }
 
 // Bolinha do parceiro: rosa para a namorada, verde para o CJ quando o jogador esta com ela
-static bool dotReady; static float dotAt[2];
+static bool dotReady; struct DotAt { float at[2]; const uint8_t* color; }; static DotAt dots[1 + Witnesses::MAX]; static int dotN;
+static const uint8_t PINK[4] = {255, 95, 175, 255}, GREEN[4] = {70, 200, 80, 255}, YELLOW[4] = {255, 205, 40, 255}, CALLING[4] = {240, 60, 45, 255};
 static uint8_t* Partner() { uint8_t* c = PedOf(swap_.Active() ? cjPed : denise); return c && Mem<float>((uintptr_t)c + 0x540) > 0.f ? c : nullptr; }
 static void DrawDot() {
     if (!Icons()) return;
-    static const uint8_t pink[4] = {255, 95, 175, 255}, green[4] = {70, 200, 80, 255};
-    float size = Mem<int>(0xC17048) * (11.f / 448.f); Drawing d; DrawTexture(&dot, dotAt[0] - size / 2, dotAt[1] - size / 2, size, swap_.Active() ? green : pink);
+    float size = Mem<int>(0xC17048) * (11.f / 448.f); Drawing d; for (int i = 0; i < dotN; i++) DrawTexture(&dot, dots[i].at[0] - size / 2, dots[i].at[1] - size / 2, size, dots[i].color);
 }
-static bool PlaceDot() { // com as mesmas contas que o jogo usa para os icones dele, no radar e no mapa do menu
-    uint8_t* c = Partner(); if (!c || !showDot) return false;
-    uint8_t* car = CarOf(c); Vec p = Pos(car ? car : c); float at[2] = {p.x, p.y}, in[2] = {};
+static void AddDot(const Vec& p, const uint8_t* color) { // com as mesmas contas que o jogo usa para os icones dele, no radar e no mapa do menu
+    float at[2] = {p.x, p.y}, in[2] = {};
     ((void (__cdecl*)(float*, const float*))0x583530)(in, at); ((float (__cdecl*)(float*))0x5832F0)(in);
-    ((void (__cdecl*)(float*, const float*))0x583480)(dotAt, in); return true;
+    ((void (__cdecl*)(float*, const float*))0x583480)(dots[dotN].at, in); dots[dotN++].color = color;
+}
+static bool PlaceDot() {
+    dotN = 0; if (!showDot) return false;
+    if (visible) for (int i = 0; i < Witnesses::MAX; i++) if (wit.w[i].st) AddDot(wit.pos[i], wit.w[i].st == Witness::CALL ? CALLING : YELLOW);
+    if (uint8_t* c = Partner()) { uint8_t* car = CarOf(c); AddDot(Pos(car ? car : c), swap_.Active() ? GREEN : PINK); }
+    return dotN > 0;
+}
+// Telefone em cima da cabeca: amarelo enquanto foge, vermelho enquanto liga, com a barra da ligacao; verde quando esta sob a mira
+static void DrawWitnesses() {
+    if (!visible || !wit.Count() || !Icons()) return;
+    float u = Mem<int>(0xC17048) / 448.f; uint32_t now = Mem<uint32_t>(0xB7CB84);
+    for (int i = 0; i < Witnesses::MAX; i++) {
+        const Witness& w = wit.w[i]; uint8_t* c = w.st ? PedOf(w.ref) : nullptr; if (!c) continue;
+        Vec at = Pos(c), s; at.z += 1.25f; float a, b, d = Dist(at, Pos(FindPlayerPed(-1)));
+        if (d > 90.f || !((bool (__cdecl*)(const Vec*, Vec*, float*, float*, bool, bool))0x70CE30)(&at, &s, &a, &b, true, true)) continue;
+        float size = (d < 10.f ? 24.f : d > 40.f ? 14.f : 24.f - (d - 10.f) / 3.f) * u, y = s.y - size - 5 * u;
+        uint8_t col[4]; memcpy(col, w.aimed ? GREEN : w.st == Witness::CALL ? CALLING : YELLOW, 4); if (w.st == Witness::CALL && !w.aimed) col[3] = (uint8_t)(205 + 50 * std::sin(now * .012f));
+        { Drawing states; DrawTexture(&phoneIcon, s.x - size / 2, y, size, col); }
+        float part = w.aimed ? w.scare / witCfg.secScare : w.st == Witness::CALL ? w.t / witCfg.secCall : 0; if (part <= 0) continue; if (part > 1) part = 1;
+        float hw = size * .75f, t = 3.f * u, top = s.y - 3 * u; uint8_t black[4] = {0, 0, 0, 190}; col[3] = 235;
+        float back[4] = {s.x - hw - u, top + t + u, s.x + hw + u, top - u}, bar[4] = {s.x - hw, top + t, s.x - hw + 2 * hw * part, top}; DrawRect(back, black); DrawRect(bar, col);
+    }
 }
 
 // Lista de quem chamar
@@ -1274,9 +1417,9 @@ static void DrawFlash() { // clarao quente no meio da troca, somado a imagem
 }
 static uintptr_t prevPads; // logo depois de o jogo ler o controle e antes de usar: so aqui da para esconder um botao dele
 static void __cdecl OnPads() { ((void (__cdecl*)())prevPads)(); if (callD.cfg.on || swap_.cfg.on) PollKey(); }
-static void __cdecl OnGame() { ((void (__cdecl*)())prevGame)(); if (!prevPads && (callD.cfg.on || swap_.cfg.on)) PollKey(); Tick(); LoveFrame(); CameraFrame(); }
+static void __cdecl OnGame() { ((void (__cdecl*)())prevGame)(); if (!prevPads && (callD.cfg.on || swap_.cfg.on)) PollKey(); Tick(); TickWitness(); LoveFrame(); CameraFrame(); }
 static void FindSix();
-static void __cdecl OnHud()  { FindSix(); dotReady = false; DrawFlash(); ((void (__cdecl*)())prevHud)(); if (dotReady) DrawDot(); DrawBar(); DrawIcons(); DrawMenu(); }
+static void __cdecl OnHud()  { FindSix(); dotReady = false; DrawFlash(); ((void (__cdecl*)())prevHud)(); if (dotReady) DrawDot(); DrawBar(); DrawIcons(); DrawWitnesses(); DrawMenu(); }
 // Desvia a propria funcao dos territorios de gangue: a mancha sai por cima deles e
 // por baixo da rota do GPS Redux, no radar e no mapa do menu.
 static void __cdecl OnGangOverlay(int menu) { ((void (__cdecl*)(int))overlay)(menu); DrawZones((menu & 0xFF) != 0); if (PlaceDot()) { if (menu & 0xFF) DrawDot(); else dotReady = true; } } // no radar, a bolinha sai depois da moldura
@@ -1365,6 +1508,7 @@ static __attribute__((noinline)) void Install() {
     if (prevLoad) prevSave = Chain(0x619081, (void*)OnSave, "salvar");
     if (!prevGame || !prevSave || !callD.cfg.on) swap_.cfg.on = 0; // sem o bloqueio do save, nada de troca
     if (swap_.cfg.on && !HookRebuild()) swap_.cfg.on = 0;
+    if (witCfg.on && !(prevCrime = Chain(0x562426, (void*)OnCrime, "testemunhas"))) witCfg.on = 0;
     prevModelArgs = Chain(0x47A824, (void*)OnModelArgs, "skin do jogador");
 }
 
@@ -1422,13 +1566,17 @@ static void LoadConfig() {
     if (callD.cfg.leaveDist < swap_.cfg.maxDist + 30.f) callD.cfg.leaveDist = swap_.cfg.maxDist + 30.f; // ela nao vai embora enquanto ainda da para trocar
     GlideConfig& gl = glide.cfg; gl.on = I("Denise", "TrocaComCamera", 1); gl.slow = I("Denise", "CameraLenta", 45) / 100.f; if (gl.slow < .1f) gl.slow = .1f; if (gl.slow > 1.f) gl.slow = 1.f;
     gl.time = I("Denise", "DuracaoDaCamera", 100) / 100.f; if (gl.time < .3f) gl.time = .3f; if (gl.time > 4.f) gl.time = 4.f; gl.flash = I("Denise", "ClaraoDaTroca", 60) / 100.f; if (gl.flash < 0) gl.flash = 0; if (gl.flash > 1) gl.flash = 1;
-    LoveConfig& lv = love.cfg; lv.hands = I("Partes", "MaosDadas", 1); moveArms = I("Denise", "MoverBracos", 1) != 0; skinWide = F("Denise", "AfastarMaos", 3.5f, 0.f) / 100; if (skinWide > .08f) skinWide = .08f; lv.kiss = I("Partes", "Beijo", 1); lv.dinner = I("Partes", "Jantar", 1);
+    doorsOn = I("Partes", "EntrarJunto", 1) != 0; chaseOn = I("Partes", "SeguirMelhor", 1) != 0; chaseCar = I("Partes", "AlcancarDeCarro", 1) != 0; LoveConfig& lv = love.cfg; lv.hands = I("Partes", "MaosDadas", 1); moveArms = I("Denise", "MoverBracos", 1) != 0; skinWide = F("Denise", "AfastarMaos", 3.5f, 0.f) / 100; if (skinWide > .08f) skinWide = .08f; lv.kiss = I("Partes", "Beijo", 1); lv.dinner = I("Partes", "Jantar", 1);
     lv.minHands = I("Romance", "VinculoMaosDadas", lv.minHands); lv.minKiss = I("Romance", "VinculoBeijo", lv.minKiss); lv.minDinner = I("Romance", "VinculoJantar", lv.minDinner);
     lv.price = I("Romance", "PrecoDoJantar", lv.price); if (lv.price < 0) lv.price = 0; lv.perMinute = F("Romance", "PontosMaosPorMinuto", lv.perMinute, 0.f); lv.kissPoints = F("Romance", "PontosBeijo", lv.kissPoints, 0.f); lv.dinnerPoints = F("Romance", "PontosJantar", lv.dinnerPoints, 0.f);
     swap_.cfg.minBond = I("Denise", "VinculoParaControlar", swap_.cfg.minBond);
     b.warnDays = I("Denise", "DiasParaAviso", b.warnDays); if (b.warnDays < 1) b.warnDays = 1;
     b.dropDays = I("Denise", "DiasParaQueda", b.dropDays); if (b.dropDays <= b.warnDays) b.dropDays = b.warnDays + 1;
     b.dropPerDay = F("Denise", "QuedaPorDia", b.dropPerDay, 0.f); for (Bond& i : bonds) i.cfg = b;
+    witCfg.on = I("Partes", "Testemunhas", 1); witCfg.range = F("Testemunhas", "AlcanceVisao", witCfg.range, 5.f); witCfg.secFlee = F("Testemunhas", "SegundosFugindo", witCfg.secFlee, 0.f);
+    witCfg.secCall = F("Testemunhas", "SegundosLigando", witCfg.secCall, 1.f); witCfg.secScare = F("Testemunhas", "SegundosIntimidar", witCfg.secScare, .2f);
+    witCfg.most = I("Testemunhas", "Maximo", witCfg.most); if (witCfg.most < 1) witCfg.most = 1; if (witCfg.most > Witnesses::MAX) witCfg.most = Witnesses::MAX;
+    witCfg.unseen = I("Testemunhas", "SemTestemunha", witCfg.unseen); if (witCfg.unseen < 0 || witCfg.unseen > 2) witCfg.unseen = 0;
     c.fixFxs = I("Geral", "CorrigirFxsFuncs", 1);
     showDot = I("Icones", "BolinhaNoMapa", 1) != 0; c.showIcons = I("Icones", "Mostrar", 1); c.iconSize = F("Icones", "Tamanho", c.iconSize, 4.f);
     c.iconX = F("Icones", "MoverParaEsquerda", 0.f, -600.f); c.iconY = F("Icones", "MoverParaBaixo", 0.f, -400.f);
@@ -1444,7 +1592,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE h, DWORD why, LPVOID) {
     char* bar = strrchr(p, '\\'); if (bar) snprintf(modDir, MAX_PATH, "%.*s", (int)(bar - p), p);
     char last[MAX_PATH + 16]; snprintf(last, sizeof last, "%s.anterior.log", p); // guarda o registro da vez passada
     MoveFileExA(logPath, last, MOVEFILE_REPLACE_EXISTING);
-    Log("HeatSA v1.1.15");
+    Log("HeatSA v1.2");
     if (GetModuleHandleA(nullptr) != (HMODULE)0x400000 || (Mem<uint32_t>(0x82457C) != 0x94BF && Mem<uint32_t>(0x8245BC) != 0x94BF)) {
         Log("ERRO: este mod precisa do GTA SA 1.0 US"); return TRUE;
     }

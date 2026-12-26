@@ -1,5 +1,6 @@
 #include <array>
 #include "logic.h"
+#include "device.h"
 #include "texts.h"
 #include <fstream>
 #include <sstream>
@@ -155,8 +156,8 @@ int main(){
  wf(); hit(); si.ready=false; { SwapOut o{}; for(int j=0;j<40&&!o.act;j++)o=W(); OK(o.act==SW_CANCEL&&w.st==Swap::CJ); }
  wf(); si.quick=true; OK(hit().act==SW_NONE); OK(W().act==SW_DENISE); OK(hit().act==SW_NONE&&w.st==Swap::BACK); OK(W().act==SW_CJ);   // no carro ou com estrelas: sem escurecer
  den(); { int joins=0; for(int j=0;j<40;j++) joins+=W().act==SW_JOIN; OK(joins>=8&&joins<=10); } OK(hit().act==SW_FADE); W(); OK(W().act==SW_CJ&&w.st==Swap::CJ);
- den(); si.dist=300; OK(hit().act==SW_FADE); W(); OK(W().act==SW_HERE);
- den(); si.otherOk=false; hit(); W(); { SwapOut o{}; int j=0; for(;j<20&&!o.act;j++)o=W(); OK(o.act==SW_HERE&&j<14); }
+ den(); si.dist=300; OK(hit().act==SW_FADE); W(); OK(W().act==SW_CJ);
+ den(); si.otherOk=false; hit(); W(); { SwapOut o{}; int j=0; for(;j<20&&!o.act;j++)o=W(); OK(o.act==SW_CJ&&j<14); }
  den(); si.vehicle=true; OK(hit().msg==SM_VEHICLE&&w.Active()); si.vehicle=false; si.ok=false; OK(hit().msg==SM_FOOT&&w.Active());
  den(); si.mission=true; OK(W().act==SW_HERE_ALONE&&w.st==Swap::CJ);
  den(); si.savePoint=true; { SwapOut o=W(); OK(o.act==SW_HERE_ALONE&&o.msg==SM_SAVE); }
@@ -304,7 +305,7 @@ int main(){
  { Ride d={}; auto T=[&](uint32_t m,bool k,bool c){return d.Step(m,k,c);}; OK(T(1000,true,false)==Ride::PASS); OK(T(1100,false,false)==Ride::PASS);
    OK(T(2000,true,true)==Ride::HIDE); OK(T(2100,true,true)==Ride::HIDE); OK(T(2150,false,true)==Ride::TAP); OK(T(2200,false,true)==Ride::TAP); OK(T(2300,false,true)==Ride::PASS);
    OK(T(3000,true,true)==Ride::HIDE); OK(T(3460,true,true)==Ride::SEAT); OK(T(3600,true,true)==Ride::HIDE); OK(T(3700,true,false)==Ride::HIDE); OK(T(3800,false,false)==Ride::PASS); }
- { Fetch t; t.Reset(); t.Ask(9000); OK(t.Step(9000,true,30)==Fetch::GO); OK(t.Step(9250,true,12)==Fetch::NONE&&t.on); OK(t.Step(9500,true,7)==Fetch::NEAR_&&!t.on);
+ { Fetch t; t.Reset(); t.Ask(9000); OK(t.Step(9000,true,30)==Fetch::GO); OK(t.Step(9250,true,12)==Fetch::NONE&&t.on); OK(t.Step(9500,true,7)==Fetch::NONE&&t.on); OK(t.Step(9750,true,2.8f)==Fetch::NEAR_&&!t.on);
    t.Ask(20000); t.Step(20000,true,30); OK(t.Step(41000,true,30)==Fetch::NEAR_); OK(t.Step(41250,true,30)==Fetch::NONE);
    t.Ask(50000); int go=0; for(uint32_t m=50000;m<90000;m+=250) go+=t.Step(m,true,100)==Fetch::GO; OK(go==8&&t.on); }
  { Press p={}; OK(p.Step(100,true,true)==Press::SHORT); OK(p.Step(2000,true,false)==Press::NONE); OK(p.Step(2100,false,false)==Press::NONE); // o toque que liga nao dispensa
@@ -322,6 +323,16 @@ int main(){
  { // com skin, cada mao fica do seu lado, mais longe da outra, e as duas a mesma distancia do meio
    float s[2][3]={{-.2f,0,.4f},{.2f,0,.4f}},m[2][3]={{0,0,0},{0,0,0}},b[2][2]={{.17f,.2f},{.28f,.22f}},a0[2][3],a1[2][3]; Clasp p,q; p.Reset(); q.Reset(); p.Step(.03f,s,m,b,a0); q.Step(.03f,s,m,b,a1,.035f);
    OK(std::fabs((a0[1][0]-a0[0][0])-.04f)<.001f); OK(std::fabs((a1[1][0]-a1[0][0])-.11f)<.001f); OK(std::fabs(a1[1][0]+a1[0][0])<.001f); }
+ { // crime dentro de uma loja: a zona fica na porta, nao nas coordenadas do interior
+   Street st; st.Reset(); OK(!st.Step(false,372,-133)); OK(st.Step(true,2100,-1800)&&st.x==2100&&st.y==-1800); OK(st.Step(false,372,-133)&&st.x==2100&&st.y==-1800); OK(st.Step(true,2105,-1801)&&st.x==2105); st.Reset(); OK(!st.known); }
+ { // portas: quem estava perto passa junto; quem estava longe ou esperando fica
+   Doors d; uint32_t ms=1000; d.Reset(); auto S=[&](bool mv,int a,int b,bool f,float r,int n=1){ int k=0; while(n--){ ms+=250; k+=d.Step(ms,mv,a,b,f,r); } return k; };
+   OK(!S(false,0,0,true,3,4)); OK(!S(true,0,0,true,3,8)); OK(!S(false,1,0,true,900)==0); OK(S(false,1,0,true,900,8)==4); OK(!S(false,1,1,true,1,4)); // entrou; sem lugar livre, tenta de novo
+   OK(!S(true,1,1,true,2,4)); OK(S(false,0,1,true,900)==1); OK(!S(false,0,0,true,1,9));                                                  // saiu
+   S(false,0,0,true,80); OK(!S(true,0,0,true,80,4)&&!S(false,3,0,true,900,40)); OK(!S(false,0,0,true,60,4));                             // longe: espera na rua
+   S(false,0,0,true,2); OK(!S(true,0,0,false,2,4)&&!S(false,3,0,false,900,9)); OK(!S(false,0,0,true,2,3));                              // mandada esperar
+   OK(!S(true,0,0,true,2,3)); S(false,3,0,true,900); S(false,3,3,true,1); OK(!S(false,3,3,false,1,3)&&!S(true,3,3,false,1,3)&&!S(false,0,3,false,900,9)); OK(S(false,0,3,true,900,2)>0); // esperou dentro e foi chamada da rua
+   S(false,5,5,true,2,3); S(true,5,5,true,2,3); OK(S(false,5,5,true,300)==1); OK(!S(false,5,5,true,1,5)); OK(!S(false,5,5,true,35,9)); }  // entre dois interiores com o mesmo numero
  { OK(ArmFits(.275f,.279f)&&ArmFits(.283f,.235f)&&ArmFits(.385f,.39f)&&ArmFits(.19f,.19f)); float z=0; for(float v:{0.f,.05f,.6f,9.f,z/z,1/z,-1.f}){OK(!ArmFits(v,.28f));OK(!ArmFits(.28f,v));} OK(!ArmFits(.45f,.45f));
    ArmGuard a; a.Reset(); a.Pair(0,195); for(uint32_t t=1000;t<9000;t+=33)OK(!a.Step(t,1)); OK(!a.Step(9000,-1)&&!a.Step(9400,-1)&&!a.off); OK(!a.Step(9450,1)); // um quadro ruim nao desliga
    int k=0,f=0; for(uint32_t t=10000;t<12000;t+=33)if(a.Step(t,-1)){k++;f=t;} OK(k==1&&a.off&&f>=10500&&f<10600); a.Pair(0,195); OK(a.off); a.Pair(290,195); OK(!a.off);
@@ -331,11 +342,54 @@ int main(){
    int rows=0; for(auto&t:TEXTS){ rows++; for(int l=0;l<LANGS;l++){ OK(t[l]); OK(fields(t[l])==fields(t[0])); std::string a=tags(t[l]),b=tags(t[0]); std::sort(a.begin(),a.end()); std::sort(b.begin(),b.end()); OK(a==b);
        OK(strlen(t[l])<=strlen(t[0])+20&&strlen(t[l])<170); for(const char* p=t[l];*p;p++)OK((unsigned char)*p<127); }
      int same=0; for(auto&u:TEXTS)same+=!strcmp(u[0],t[0]); OK(same==1); for(int l=0;l<LANGS;l++){lang=l; OK(T(t[0])==t[l]);} lang=LANG_PT; OK(T(t[0])==t[0]); }
-   std::string all; for(const char* f:{"HeatSA.cpp","romance.h"}){std::ifstream i(f);OK(i.good());std::stringstream ss;ss<<i.rdbuf();all+=ss.str();}
+   std::string all; for(const char* f:{"HeatSA.cpp","romance.h","witness.h"}){std::ifstream i(f);OK(i.good());std::stringstream ss;ss<<i.rdbuf();all+=ss.str();}
    int uses=0; for(size_t p=0;(p=all.find("T(\"",p))!=std::string::npos;p+=3){ if(p&&(isalnum(all[p-1])||all[p-1]=='_'))continue; std::string k=all.substr(p+3,all.find('"',p+3)-p-3); bool in_=false; for(auto&t:TEXTS)in_|=k==t[0]; if(!in_)printf("sem traducao: %s\n",k.c_str()); OK(in_); uses++; }
    OK(uses>60); lang=LANG_ES; OK(!strcmp(PadName("R3+LEFT"),"R3+IZQUIERDA")); lang=LANG_EN; OK(!strcmp(PadName("R3+ARRIBA"),"R3+UP")); for(float v:{0.f,30.f,60.f,90.f})OK(strcmp(T(Bond::Level(v)),Bond::Level(v))); OK(!strcmp(T("xyz"),"xyz"));
    OK(!strcmp(PadName("R3+BAIXO"),"R3+DOWN")); OK(!strcmp(PadName("r3 + left"),"R3+LEFT")); OK(!strcmp(PadName("SHARE+CIMA"),"SHARE+UP")); OK(!strcmp(PadName(""),"")); OK(strlen(PadName("ESQUERDA+ESQUERDA+ESQUERDA+ESQUERDA+ESQUERDA+DIR"))<64);
    lang=LANG_PT; OK(!strcmp(PadName("R3+DOWN"),"R3+BAIXO")); OK(ParsePad("R3+DOWN")==ParsePad("R3+BAIXO")&&ParsePad("R3+LEFT")==0x84&&ParsePad("NO")==0&&ParsePad("up+right")==9);
    OK(ParseLang("PT",9)==LANG_PT&&ParseLang("en",0x16)==LANG_EN&&ParseLang("es",0x16)==LANG_ES&&ParseLang("AUTO",0x16)==LANG_PT&&ParseLang("AUTO",0x0A)==LANG_ES&&ParseLang("AUTO",9)==LANG_EN&&ParseLang("",0x19)==LANG_EN); }
+ { // testemunhas
+   WitnessConfig c; auto run=[&](Witness& w,float sec,bool pres=true,bool al=true,bool aim=false,bool hurt=false){ int m=0; for(float t=0;t<sec-.01f&&w.st;t+=.05f) m|=1<<w.Step(c,.05f,pres,al,aim,hurt); return m; };
+   Witness w{}; w.st=Witness::FLEE; OK(run(w,2.9f)==1); OK(run(w,.3f)&1<<WA_CALL); OK(run(w,7.5f)==1); OK(run(w,1)&1<<WA_DONE&&!w.st);
+   w=Witness{}; w.st=Witness::FLEE; run(w,5); OK(run(w,1,true,true,true)&1<<WA_AIM&&w.st); float t=w.t; OK(run(w,.05f)&1<<WA_RUN); OK(w.t==t); OK(run(w,2,true,true,true)&1<<WA_QUIET&&!w.st); // a mira para a ligacao
+   w=Witness{}; w.st=Witness::FLEE; run(w,9); OK(w.t>5); w.Step(c,.05f,true,true,false,true); OK(w.t<.1f&&w.st==Witness::CALL); OK(w.Step(c,.05f,true,false,false,false)==WA_DOWN&&!w.st);
+   w=Witness{}; w.st=Witness::FLEE; OK(run(w,20,false,false)&1<<WA_DONE);                                    // sumiu do mapa longe: a ligacao termina
+   CrimeList l; l.Reset(); Crime* a=l.Add(4,7,1,2,3,false,1000); OK(a&&!l.Add(4,7,1,2,3,false,1100)); Crime* b=l.Add(6,8,1,2,3,false,1000); a->seen=1; b->seen=3; OK(l.Of(0)==3&&l.Of(1)==2); l.Leave(0); OK(!a->on&&b->on&&b->seen==2); l.Leave(1); OK(!b->on);
+   for(int i=0;i<30;i++)l.Add(4,100+i,0,0,0,false,1); OK(!l.Add(4,500,0,0,0,false,1));
+   OK(KindOf(3)==CRIME_PASS&&KindOf(1)==CRIME_PASS&&KindOf(4)==CRIME_SERIOUS&&KindOf(22)==CRIME_MINOR);
+   // a policia so sabe o que a testemunha viu, e a zona fica no lugar do crime
+   fresh(); in.x=900; Saw s{}; s.carModel=s.carRef=-1; s.sig[CLOTHES]=11; h.Told(s,1,100,50); in.stars=1; S(); OK(h.known[CLOTHES]&&!h.known[FACE]&&!h.known[SEEN_CAR]); in.stars=0; OK(S().ev==EV_ZONE); OK(h.z[0].x==100&&h.z[0].y==50&&h.k[CLOTHES].on&&!h.k[FACE].on);
+   fresh(); s.sig[CLOTHES]=99; h.Told(s,1,0,0); in.stars=1; S(); OK(!h.k[CLOTHES].on);                         // trocou de roupa antes da ligacao
+   fresh(); in.carRef=5; in.carModel=400; s=Saw{}; s.carRef=5; s.carModel=400; h.Told(s,1,0,0); in.stars=1; S(); OK(h.known[SEEN_CAR]&&!h.k[FACE].on&&!h.k[CLOTHES].on);
+   fresh(); h.Told(s,1,100,50); S(); in.x=700; in.stars=2; S(); in.stars=0; S(); OK(h.z[0].x==700); }          // o aviso antigo nao vale para outro crime
+ { // mandada esperar na rua: entrar numa loja e voltar nao a manda embora; andar para longe sem a ordem, sim
+   Call c{}; c.Reset(); CallInput q={}; q.playing=q.exists=q.outside=q.girlfriend=true; q.ms=1000; c.SpawnResult(true,1000); auto go=[&](int ms){ int k=0; for(int i=0;i<ms;i+=250){ q.ms+=250; k+=c.Step(q).act==ACT_LEAVE; } return k; };
+   q.dist=900; q.hold=true; q.outside=false; OK(!go(400000)&&c.st==Call::WITH); q.outside=true; OK(!go(60000)); q.hold=false; q.dist=3; OK(!go(1000)); q.dist=900; OK(!go(19000)&&go(2000)==1&&c.st==Call::OFF); }
+  { // teclado ou controle: vale o ultimo usado
+   auto D=[](bool there){ Device d; d.Step(1000,false,false,false,there); return d; };
+   Device d=D(true); OK(d.pad); OK(d.Step(1040,true,false,true,true)&&!d.pad); OK(!d.Step(1400,false,false,false,true)&&!d.pad); OK(d.Step(1500,false,true,true,true)&&d.pad);
+   OK(!d.Step(1540,true,true,true,true)&&d.pad); OK(d.Step(1580,true,false,true,true)&&!d.pad); OK(!d.Step(1620,true,true,true,true)&&!d.pad); // os dois juntos: fica como estava
+   OK(!d.Step(3000,false,false,true,true)&&!d.pad);            // com XInput, so ele conta
+   d=D(false); OK(!d.pad); OK(!d.Step(1040,true,false,true,false)); OK(!d.Step(1200,false,false,true,false)); OK(d.Step(1500,false,false,true,false)&&d.pad); // controle de PS4; a tecla que acabou de soltar nao conta
+   int16_t st[4]={0,12000,0,0}; OK(!PadInUse(0,0,0,st)); st[1]=-32768; OK(PadInUse(0,0,0,st)); st[1]=0; OK(PadInUse(0x80,0,0,st)&&PadInUse(0,200,0,st)&&!PadInUse(0,30,30,st));
+   int16_t g[24]={}; OK(!GameInUse(g)); g[5]=255; OK(!GameInUse(g)); g[8]=255; OK(GameInUse(g)); }
+  { // obstaculos
+   Detour d{}; d.Reset(); uint32_t ms=1000; float x=0; auto go=[&](bool task,float left=9){ ms+=250; return d.Step(ms,true,task,x,0,left,1000,0); };
+   for(int i=0;i<20;i++){ x+=1; OK(go(false)==Detour::NONE); } int k=0; for(;k<20&&go(false)!=Detour::TRY;k++); OK(k<5&&d.tries==1); d.Begin(Detour::CLIMB,ms);
+   for(int i=0;i<8;i++) OK(go(true)==Detour::NONE); OK(go(false)==Detour::AGAIN&&d.st==Detour::RUN); k=0; for(;k<20&&go(false)!=Detour::TRY;k++); OK(d.tries==2); d.Begin(Detour::ROUND,ms);
+   OK(go(false,5)==Detour::NONE); OK(go(false,1)==Detour::AGAIN); x+=13; OK(go(false)==Detour::NONE&&d.tries==0); OK(!d.Tired()); for(int i=0;i<130;i++){ if(go(false)==Detour::TRY) d.Begin(Detour::NODES,ms); } OK(d.Tired());
+   d.Reset(); { int jam=0,n=0; uint32_t t0=ms; for(int i=0;i<60&&n<6;i++) if(go(false)==Detour::TRY){ n++; jam+=d.Jammed(); d.Begin(n<3?Detour::ROUND:Detour::NODES,ms); } OK(n==6&&jam==3&&ms-t0<12000); x+=1; go(false); OK(d.still==0&&!d.Jammed()); } // sem sair do lugar
+   d.Step(ms,false,false,0,0,0,0,0); OK(!d.on&&!d.Tired());
+   { float y=0; d.Reset(); int n=0; for(;n<40;n++){ ms+=250; y+=.8f; if(d.Step(ms,true,false,0,y,9,100,0)==Detour::TRY) break; } OK(n>=15&&n<=18); d.Begin(Detour::NODES,ms); for(int i=0;i<70;i++){ ms+=250; y+=.8f; OK(d.Step(ms,true,false,0,y,9,100,0)==Detour::NONE); } } // raspando no muro; pelas calcadas, 20 s
+   { auto H=[](bool car,float v,float dist,bool gone){ Hunt h{}; h.Reset(); HuntInput q{}; q.can=q.feet=true; q.player=car; q.speed=v; q.dist=dist; q.gone=gone; for(q.ms=10000;q.ms<15000;q.ms+=100) if(h.Step(q)==Hunt::FIND) return true; return false; };
+     OK(!H(true,20,95,false)&&H(true,20,105,false)); OK(!H(false,3,190,false)&&H(false,3,205,false)); OK(!H(true,0,150,false)&&H(true,0,205,false)); OK(H(false,0,165,true)); } }
+  { // atras de carro
+   Hunt h{}; h.Reset(); HuntInput q={}; q.ms=1000; q.can=q.feet=q.player=true; q.speed=15; auto run=[&](int t){ Hunt::Act a=Hunt::NONE; for(int i=0;i<t&&!a;i+=250){ q.ms+=250; a=h.Step(q);} return a; };
+   q.dist=30; OK(!run(9000)); q.dist=110; OK(run(3000)==Hunt::FIND); h.Found(false,q.ms); OK(run(1000)==Hunt::NONE&&run(3000)==Hunt::FIND); h.Found(true,q.ms); OK(!run(3000)&&h.st==Hunt::ENTER);
+   q.feet=false; q.driver=true; OK(run(250)==Hunt::GO&&h.st==Hunt::DRIVE); int go=0; for(int i=0;i<40;i++){ q.ms+=250; q.x+=5; q.px+=5; Hunt::Act a=h.Step(q); OK(a==Hunt::NONE||a==Hunt::GO); go+=a==Hunt::GO; } OK(go>=3&&go<=6);
+   go=0; for(int i=0;i<24;i++){ q.ms+=250; go+=h.Step(q)==Hunt::BACK; } OK(go==1); for(int i=0;i<60&&h.stuck<3;i++){ q.ms+=250; h.Step(q);} OK(h.stuck==3); q.seen=true; OK(run(250)!=Hunt::CLOSER); q.seen=false; OK(run(250)==Hunt::CLOSER);
+   q.dist=10; q.speed=1; OK(run(2000)==Hunt::STOP); q.driver=false; q.feet=true; OK(run(500)==Hunt::DONE&&h.st==Hunt::OFF);
+   q.dist=110; q.speed=15; Hunt::Act a=Hunt::NONE; for(int i=0;i<60&&a!=Hunt::FIND;i++) a=run(250); OK(a==Hunt::FIND); h.Found(true,q.ms); OK(run(20000)==Hunt::DONE); q.can=false; OK(!run(500));
+   h.Found(true,q.ms); OK(run(250)==Hunt::DROP&&h.st==Hunt::OFF); OK(Hunt::Speed(100,40)==45&&Hunt::Speed(100,0)==24&&Hunt::Speed(10,0)==10&&Hunt::Speed(50,20)==26); }
  printf("%d verificacoes ok\n",n);
 }
